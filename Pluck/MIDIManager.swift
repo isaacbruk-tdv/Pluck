@@ -139,6 +139,9 @@ struct MIDISinkDecision: Equatable, Sendable {
 final class MIDISink: @unchecked Sendable {
     private let lock = UnfairLock()
     private var scheduleBlock: AUScheduleMIDIEventBlock?
+    private var auxScheduleBlock: AUScheduleMIDIEventBlock?
+    private var auxChannel: Int?
+    private var auxLevelHandler: (@Sendable (UInt8) -> Void)?
     private var isEngineRunning: Bool = false
     private var acceptHardware: Bool = true
     private var acceptVirtual: Bool = true
@@ -147,9 +150,10 @@ final class MIDISink: @unchecked Sendable {
     private var learnGeneration: UInt64 = 0
     private var pendingLearnCapture: (generation: UInt64, action: PluckMIDIAction, binding: MIDIControlBinding)? = nil
 
-    func setEngineActive(scheduleBlock: AUScheduleMIDIEventBlock?) {
+    func setEngineActive(scheduleBlock: AUScheduleMIDIEventBlock?, auxScheduleBlock: AUScheduleMIDIEventBlock? = nil) {
         lock.withLock {
             self.scheduleBlock = scheduleBlock
+            self.auxScheduleBlock = auxScheduleBlock
             self.isEngineRunning = true
         }
     }
@@ -157,8 +161,18 @@ final class MIDISink: @unchecked Sendable {
     func clearEngineActive() {
         lock.withLock {
             self.scheduleBlock = nil
+            self.auxScheduleBlock = nil
             self.isEngineRunning = false
         }
+    }
+
+    /// Routes one MIDI channel to the aux plugin instead of Helix (`nil` sends everything to Helix).
+    func setAuxChannel(_ channel: Int?) {
+        lock.withLock { self.auxChannel = channel }
+    }
+
+    func setAuxLevelHandler(_ handler: @escaping @Sendable (UInt8) -> Void) {
+        lock.withLock { self.auxLevelHandler = handler }
     }
 
     func setRouting(acceptHardware: Bool, acceptVirtual: Bool) {
@@ -237,7 +251,8 @@ final class MIDISink: @unchecked Sendable {
             if origin != .testSender {
                 // Active MIDI Learn captures the first valid press/trigger without forwarding to Helix.
                 if let targetAction = learningAction {
-                    if let binding = MIDIControlBinding.fromLearnCandidate(message) {
+                    if let binding = MIDIControlBinding.fromLearnCandidate(message),
+                       !targetAction.isContinuous || binding.kind == .controlChange {
                         pendingLearnCapture = (learnGeneration, targetAction, binding)
                         learningAction = nil
                         return MIDISinkDecision(
@@ -258,7 +273,14 @@ final class MIDISink: @unchecked Sendable {
 
             // Match learned Pluck Control bindings before forwarding to Helix (also applies to Test MIDI).
             for (action, binding) in controlMappings where binding.matches(message) {
-                let intent = binding.evaluate(message)
+                let intent: MIDITriggerIntent
+                if action.isContinuous {
+                    // Applied here, on the CoreMIDI thread, so a pedal sweep stays smooth.
+                    auxLevelHandler?(message.data2)
+                    intent = .setOn
+                } else {
+                    intent = binding.evaluate(message)
+                }
                 if binding.passThroughToHelix {
                     let auStatus = deliverLocked(message)
                     if intent != .none {
@@ -300,7 +322,8 @@ final class MIDISink: @unchecked Sendable {
 
     private func deliverLocked(_ message: MIDIMessage) -> MIDIDeliveryStatus {
         guard isEngineRunning else { return .engineStopped }
-        guard let block = scheduleBlock else { return .noPluginMIDI }
+        let target = message.channel == auxChannel ? auxScheduleBlock : scheduleBlock
+        guard let block = target else { return .noPluginMIDI }
 
         var bytes: (UInt8, UInt8, UInt8) = (message.status, message.data1, message.data2)
         withUnsafeBytes(of: &bytes) { rawBuffer in
@@ -601,8 +624,11 @@ public final class MIDIManager: ObservableObject {
     // MARK: - Audio Engine Bridge (nonisolated for audioQueue)
 
     /// Installs the active Audio Unit's MIDI schedule block once the audio engine has started.
-    nonisolated func attachAudioUnitSink(_ scheduleBlock: AUScheduleMIDIEventBlock?) {
-        sink.setEngineActive(scheduleBlock: scheduleBlock)
+    nonisolated func attachAudioUnitSink(
+        _ scheduleBlock: AUScheduleMIDIEventBlock?,
+        auxScheduleBlock: AUScheduleMIDIEventBlock? = nil
+    ) {
+        sink.setEngineActive(scheduleBlock: scheduleBlock, auxScheduleBlock: auxScheduleBlock)
         Task { @MainActor [weak self] in self?.syncForwardingState() }
     }
 
@@ -610,6 +636,15 @@ public final class MIDIManager: ObservableObject {
     nonisolated func detachAudioUnitSink() {
         sink.clearEngineActive()
         Task { @MainActor [weak self] in self?.syncForwardingState() }
+    }
+
+    func setAuxChannel(_ channel: Int?) {
+        sink.setAuxChannel(channel)
+    }
+
+    /// `handler` runs on CoreMIDI's thread with each value (`0...127`) mapped to Aux Send Level.
+    func setAuxLevelHandler(_ handler: @escaping @Sendable (UInt8) -> Void) {
+        sink.setAuxLevelHandler(handler)
     }
 
     // MARK: - Pluck Control & MIDI Learn
@@ -961,6 +996,10 @@ public final class MIDIManager: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150), execute: fade)
         }
 
+        if pendingActions.contains(where: { $0.0.isContinuous }) {
+            pendingActions.removeAll { $0.0.isContinuous }
+            onPluckAction?(.auxSendLevel, .setOn)
+        }
         for (action, intent) in pendingActions {
             logger.info("MIDI Pluck action triggered: \(action.displayName, privacy: .public) (intent=\(intent.rawValue))")
             onPluckAction?(action, intent)

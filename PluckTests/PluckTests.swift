@@ -4004,7 +4004,7 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(manager.controlMappings[.fullScreenHelix]?.displayLabel, "Ch 1 · CC 103")
         XCTAssertEqual(manager.controlMappings[.toggleEngine]?.displayLabel, "Ch 1 · CC 104")
         XCTAssertEqual(manager.controlMappings[.bypassPlugin]?.displayLabel, "Ch 1 · CC 105")
-        for action in PluckMIDIAction.allCases {
+        for action in MIDIControlBinding.defaultMappings.keys {
             XCTAssertEqual(manager.controlMappings[action]?.triggerMode, .toggle)
             XCTAssertEqual(manager.controlMappings[action]?.passThroughToHelix, false)
         }
@@ -4465,5 +4465,48 @@ final class PluckTests: XCTestCase {
             XCTAssertFalse(dev.name.isEmpty)
             XCTAssertFalse(dev.uid.isEmpty)
         }
+    }
+
+    // MARK: - Aux send
+
+    func testAuxPedalRangeGoesFromSilentToUnity() {
+        XCTAssertTrue(OutputGain.isMuted(AuxSendControl.sendDB(forMIDIValue: 0)))
+        XCTAssertEqual(AuxSendControl.sendDB(forMIDIValue: 127), OutputGain.unityDB)
+        XCTAssertLessThan(AuxSendControl.sendDB(forMIDIValue: 64), AuxSendControl.sendDB(forMIDIValue: 100))
+    }
+
+    func testAuxMuteSilencesTheSendButNotTheReturn() {
+        let control = AuxSendControl(sendDB: -6, returnDB: -3)
+        control.setMuted(true)
+        XCTAssertTrue(OutputGain.isMuted(control.effectiveLevels.send))
+        XCTAssertEqual(control.effectiveLevels.return, -3)
+        control.setMuted(false)
+        XCTAssertEqual(control.effectiveLevels.send, -6)
+    }
+
+    func testAuxSendLevelFollowsMappedPedalAndIsNotForwarded() {
+        let sink = MIDISink()
+        let control = AuxSendControl(sendDB: 0, returnDB: 0)
+        sink.setAuxLevelHandler { control.setSendDB(AuxSendControl.sendDB(forMIDIValue: $0)) }
+        sink.setControlMappings([.auxSendLevel: MIDIControlBinding(channel: 1, kind: .controlChange, number: 11)])
+        let decision = sink.process(.controlChange(channel: 1, controller: 11, value: 0), origin: .hardware)
+        XCTAssertEqual(decision.delivery, .pluckControl)
+        XCTAssertTrue(OutputGain.isMuted(control.currentSendDB))
+    }
+
+    func testAuxMIDIChannelGoesToAuxInsteadOfHelix() {
+        let lock = NSLock()
+        nonisolated(unsafe) var helix = 0
+        nonisolated(unsafe) var aux = 0
+        let sink = MIDISink()
+        sink.setEngineActive(
+            scheduleBlock: { _, _, _, _ in lock.withLock { helix += 1 } },
+            auxScheduleBlock: { _, _, _, _ in lock.withLock { aux += 1 } }
+        )
+        sink.setAuxChannel(2)
+        _ = sink.process(.programChange(channel: 1, program: 4), origin: .hardware)
+        _ = sink.process(.programChange(channel: 2, program: 4), origin: .hardware)
+        XCTAssertEqual(helix, 1)
+        XCTAssertEqual(aux, 1)
     }
 }

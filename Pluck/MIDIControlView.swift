@@ -289,6 +289,8 @@ struct MIDIPanelView: View {
                         midiManager: midiManager,
                         inputGainModel: manager.inputGainModel,
                         gainModel: manager.outputGainModel,
+                        auxModel: manager.auxSendModel,
+                        auxEditorHost: manager.auxEditorHost,
                         fullScreenController: fullScreenController
                     )
                 case .monitor:
@@ -315,6 +317,8 @@ private struct MIDIPluckControlTab: View {
     @ObservedObject var midiManager: MIDIManager
     @ObservedObject var inputGainModel: InputGainModel
     @ObservedObject var gainModel: OutputGainModel
+    @ObservedObject var auxModel: AuxSendModel
+    @ObservedObject var auxEditorHost: AuxEditorHost
     let fullScreenController: LaunchFullScreenController?
 
     var body: some View {
@@ -368,6 +372,12 @@ private struct MIDIPluckControlTab: View {
             return manager.isRunning ? .green : Color.secondary.opacity(0.35)
         case .bypassPlugin:
             return manager.isBypassed ? .orange : Color.secondary.opacity(0.35)
+        case .auxMute:
+            return auxModel.isMuted ? .red : Color.secondary.opacity(0.35)
+        case .auxSendLevel:
+            return auxModel.status == .ready ? .green : Color.secondary.opacity(0.35)
+        case .auxView:
+            return auxEditorHost.isExpanded ? .accentColor : Color.secondary.opacity(0.35)
         }
     }
 
@@ -396,7 +406,7 @@ private struct MIDIPluckControlTab: View {
                 )
 
             if let binding, !isLearning {
-                if binding.kind != .programChange {
+                if binding.kind != .programChange && !action.isContinuous {
                     Picker("", selection: Binding(
                         get: { binding.triggerMode },
                         set: { midiManager.setTriggerMode($0, for: action) }

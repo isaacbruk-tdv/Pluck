@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>pl.tepper.Pluck</string>
+	<string>mx.mercamind.PluckAux</string>
 	<key>CFBundleName</key>
 	<string>Pluck</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3</string>
+	<string>1.3.1</string>
 	<key>CFBundleVersion</key>
 	<string>5</string>
 	<key>LSBackgroundOnly</key>
@@ -21,11 +21,9 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Pluck needs access to your audio interface inputs to route your guitar signal.</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/filiptepper/Pluck/gh-pages/appcast.xml</string>
+	<false/>
 	<key>SUPublicEDKey</key>
-	<string>rVkpQvnbBUWA3hVbJXVUwfMYxxVmCQHlhY3kXQja7iU=</string>
+	<string>REPLACE_WITH_YOUR_KEY</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
 </dict>

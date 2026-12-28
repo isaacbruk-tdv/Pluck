@@ -102,6 +102,7 @@ public final class MIDIPanelController: NSObject, ObservableObject, NSWindowDele
         newPanel.isReleasedWhenClosed = false
         newPanel.level = .floating
         newPanel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        newPanel.appearance = NSAppearance(named: .darkAqua)
         newPanel.delegate = self
         newPanel.onEscapeKey = { [weak manager] in
             guard let midi = manager?.midiManager, midi.learningAction != nil else { return false }

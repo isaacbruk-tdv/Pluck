@@ -1,0 +1,462 @@
+import SwiftUI
+import AppKit
+
+/// Pluck's sidebar, laid out in the order the guitar signal travels: Input, Helix, Aux, Output.
+struct SignalChainSidebar: View {
+    static let width: CGFloat = 272
+
+    @ObservedObject var manager: AudioEngineManager
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        startButton
+                        statusLine
+                    }
+                    banners
+                    chain
+                    bufferSection
+                }
+                .frame(width: Self.width - 32)
+                .padding(16)
+            }
+            .clipped()
+
+            Rectangle().fill(PluckTheme.line).frame(height: 1)
+            // Far from Start on purpose: a slip here silences the show.
+            panicButton
+        }
+        .frame(width: Self.width)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(PluckTheme.background)
+        .layoutPriority(1)
+    }
+
+    // MARK: - Transport
+
+    private var canStart: Bool { !manager.isBusy && manager.hasAnySupportedPlugin }
+
+    private var startButton: some View {
+        Button {
+            if manager.isRunning {
+                manager.stopEngine()
+            } else {
+                manager.startEngine()
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: manager.isRunning ? "stop.fill" : "play.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(manager.isRunning ? "Stop" : (manager.engineState == .starting ? "Starting…" : "Start"))
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .foregroundColor(startForeground)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(canStart && !manager.isRunning ? PluckTheme.live : PluckTheme.control)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canStart)
+        // ⌃Space lives in the Engine menu so it still works while the sidebar is collapsed.
+        .help(manager.isRunning ? "Stop audio engine (⌃Space)" : "Start audio engine (⌃Space)")
+        .accessibilityLabel(manager.isRunning ? "Stop Audio Engine" : "Start Audio Engine")
+    }
+
+    private var startForeground: Color {
+        if !canStart { return PluckTheme.textMuted }
+        return manager.isRunning ? PluckTheme.text : PluckTheme.onLive
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        if manager.isRunning {
+            HStack(spacing: 6) {
+                Circle().fill(PluckTheme.live).frame(width: 7, height: 7)
+                Text("Live").font(.system(size: 12, weight: .semibold)).foregroundColor(PluckTheme.live)
+                if let mode = manager.activeTransportMode {
+                    Text(mode.badgeText)
+                        .font(.system(size: 12))
+                        .foregroundColor(mode.isDirect ? PluckTheme.textMuted : PluckTheme.warning)
+                        .help(mode.diagnosticsText)
+                }
+                Spacer(minLength: 4)
+                if let latencyMs = manager.estimatedRoundTripLatencyMs {
+                    Text(String(format: "%.1f ms", latencyMs))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundColor(PluckTheme.text)
+                        .help(String(
+                            format: "Estimated round trip (plugin: %.2f ms) at %@ kHz",
+                            manager.pluginLatencyMs ?? 0.0,
+                            CPUMeter.formatSampleRateKHz(manager.activeSampleRate ?? 48000)
+                        ))
+                }
+            }
+        } else {
+            Text(manager.statusMessage)
+                .font(.system(size: 12))
+                .foregroundColor(manager.engineState.isError ? PluckTheme.danger : PluckTheme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var banners: some View {
+        if manager.micPermissionDenied {
+            VStack(alignment: .leading, spacing: 6) {
+                banner("Pluck needs microphone access to hear your guitar.")
+                Button("Open Privacy Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .controlSize(.small)
+            }
+        }
+        if manager.hasAcousticFeedbackRisk {
+            banner("Built-in mic and speakers will feed back. Use headphones or your interface.")
+        }
+    }
+
+    private func banner(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11))
+            Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundColor(PluckTheme.warning)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(PluckTheme.warning.opacity(0.12)))
+    }
+
+    // MARK: - Signal chain
+
+    private var chain: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InputStage(manager: manager, gainModel: manager.inputGainModel)
+            ChainStage(
+                title: manager.hasAnySupportedPlugin ? manager.selectedPlugin.shortName : "Helix",
+                systemImage: "slider.horizontal.3",
+                tint: stageTint(isPassing: !manager.isBypassed)
+            ) {
+                PluckPillButton(
+                    title: manager.isBypassed ? "Bypassed" : "Bypass",
+                    isOn: manager.isBypassed,
+                    onColor: PluckTheme.warning,
+                    help: "Bypass plugin processing"
+                ) {
+                    manager.toggleBypass()
+                }
+            } content: {
+                EmptyView()
+            }
+            AuxStage(model: manager.auxSendModel, isRunning: manager.isRunning)
+            OutputStage(manager: manager, gainModel: manager.outputGainModel)
+        }
+    }
+
+    private func stageTint(isPassing: Bool) -> Color {
+        guard isPassing else { return PluckTheme.warning }
+        return manager.isRunning ? PluckTheme.live : PluckTheme.textMuted
+    }
+
+    // MARK: - Buffer and panic
+
+    private var bufferSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Buffer")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(PluckTheme.textMuted)
+            HStack(spacing: 2) {
+                ForEach(AudioEngineManager.availableBufferSizes, id: \.self) { size in
+                    let isSelected = manager.selectedBufferSize == size
+                    Button {
+                        manager.selectedBufferSize = size
+                    } label: {
+                        Text("\(size)")
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular, design: .monospaced))
+                            .foregroundColor(isSelected ? PluckTheme.text : PluckTheme.textMuted)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? PluckTheme.control : Color.clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(size) samples")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 8).fill(PluckTheme.raised))
+
+            if !AudioEngineManager.availableBufferSizes.contains(manager.selectedBufferSize) {
+                Text("Your interface is using \(manager.selectedBufferSize) samples.")
+                    .font(.system(size: 11))
+                    .foregroundColor(PluckTheme.textMuted)
+            }
+        }
+    }
+
+    private var panicButton: some View {
+        Button {
+            manager.stopEngine()
+        } label: {
+            Text("Panic")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(PluckTheme.danger)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8).fill(PluckTheme.danger.opacity(0.13)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // ⌘. lives in the Engine menu so it still works while the sidebar is collapsed.
+        .help("Stop the engine and silence all audio (⌘.)")
+        .accessibilityLabel("Panic: Immediately Stop Engine and Silence Audio")
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+// MARK: - Stages
+
+/// One block of the chain: an icon tile on the signal line, a title, a control and its settings.
+private struct ChainStage<Trailing: View, Content: View>: View {
+    let title: String
+    let systemImage: String
+    let tint: Color
+    let isLast: Bool
+    let trailing: Trailing
+    let content: Content
+
+    init(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        isLast: Bool = false,
+        @ViewBuilder trailing: () -> Trailing,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+        self.isLast = isLast
+        self.trailing = trailing()
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(tint)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 6).fill(PluckTheme.raised))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.55), lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(PluckTheme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    trailing
+                }
+                .frame(height: 26)
+                content
+            }
+            .padding(.bottom, isLast ? 0 : 18)
+        }
+        .background(alignment: .leading) {
+            if !isLast {
+                Rectangle()
+                    .fill(tint.opacity(0.45))
+                    .frame(width: 1.5)
+                    .padding(.leading, 12.25)
+                    .padding(.top, 26)
+            }
+        }
+    }
+}
+
+private struct InputStage: View {
+    @ObservedObject var manager: AudioEngineManager
+    @ObservedObject var gainModel: InputGainModel
+
+    var body: some View {
+        ChainStage(
+            title: "Input",
+            systemImage: "waveform",
+            tint: gainModel.isMuted ? PluckTheme.danger : (manager.isRunning ? PluckTheme.live : PluckTheme.textMuted)
+        ) {
+            if !gainModel.isMuted, let badge = InputGain.compactBadge(gainModel.gainDB) {
+                TrimBadge(text: badge)
+            }
+            PluckPillButton(title: "Mute", isOn: gainModel.isMuted, help: "Mute the guitar; Helix tails ring out") {
+                gainModel.toggleMute()
+            }
+        } content: {
+            HStack(spacing: 6) {
+                Picker("", selection: $manager.selectedInputDevice) {
+                    if let disconnected = manager.disconnectedInputDevice {
+                        Text("\(disconnected.name) (Disconnected)").tag(nil as AudioDevice?)
+                    } else {
+                        Text("None").tag(nil as AudioDevice?)
+                    }
+                    ForEach(manager.availableDevices.filter { $0.inputChannels > 0 }, id: \.self) { device in
+                        Text(device.name).tag(device as AudioDevice?)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Input Device")
+
+                Picker("", selection: $manager.selectedInputChannel) {
+                    if let channels = manager.selectedInputDevice?.inputChannels, channels > 0 {
+                        ForEach(0..<channels, id: \.self) { channel in
+                            Text("\(channel + 1)").tag(channel)
+                        }
+                    } else {
+                        Text("—").tag(0)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 54)
+                .help("Input channel")
+                .accessibilityLabel("Input Channel")
+            }
+            ChainMeter(model: manager.meterModel, isInput: true)
+        }
+    }
+}
+
+private struct AuxStage: View {
+    @ObservedObject var model: AuxSendModel
+    let isRunning: Bool
+
+    private var tint: Color {
+        guard model.status == .ready else { return PluckTheme.textMuted.opacity(0.5) }
+        if model.isMuted { return PluckTheme.danger }
+        return isRunning ? PluckTheme.live : PluckTheme.textMuted
+    }
+
+    var body: some View {
+        ChainStage(
+            title: model.status == .ready ? (model.selectedPlugin?.name ?? "Aux") : "Aux",
+            systemImage: "arrow.triangle.branch",
+            tint: tint
+        ) {
+            if model.status == .ready {
+                PluckPillButton(title: "Mute", isOn: model.isMuted, help: "Stop feeding the aux; its tail rings out") {
+                    model.toggleMute()
+                }
+            } else {
+                Text("Empty")
+                    .font(.system(size: 11))
+                    .foregroundColor(PluckTheme.textMuted)
+            }
+        } content: {
+            EmptyView()
+        }
+    }
+}
+
+private struct OutputStage: View {
+    @ObservedObject var manager: AudioEngineManager
+    @ObservedObject var gainModel: OutputGainModel
+
+    var body: some View {
+        ChainStage(
+            title: "Output",
+            systemImage: "speaker.wave.2.fill",
+            tint: gainModel.isMuted ? PluckTheme.danger : (manager.isRunning ? PluckTheme.live : PluckTheme.textMuted),
+            isLast: true
+        ) {
+            if !gainModel.isMuted, let badge = OutputGain.compactBadge(gainModel.gainDB) {
+                TrimBadge(text: badge)
+            }
+            PluckPillButton(title: "Mute", isOn: gainModel.isMuted, help: "Mute everything, Helix and aux") {
+                gainModel.toggleMute()
+            }
+        } content: {
+            Picker("", selection: $manager.selectedOutputDevice) {
+                if let disconnected = manager.disconnectedOutputDevice {
+                    Text("\(disconnected.name) (Disconnected)").tag(nil as AudioDevice?)
+                } else {
+                    Text("None").tag(nil as AudioDevice?)
+                }
+                ForEach(manager.availableDevices.filter { $0.outputChannels > 0 }, id: \.self) { device in
+                    Text(device.name).tag(device as AudioDevice?)
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Output Device")
+            ChainMeter(model: manager.meterModel, isInput: false)
+        }
+    }
+}
+
+private struct TrimBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundColor(PluckTheme.textMuted)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// Level bar that observes the 30 Hz meter model by itself, so nothing else redraws with it.
+private struct ChainMeter: View {
+    @ObservedObject var model: AudioMeterModel
+    let isInput: Bool
+
+    private var db: Float { isInput ? model.inputDB : model.outputDB }
+    private var isClipped: Bool {
+        isInput ? (model.inputClipped || model.inputHardwareClipped) : model.outputClipped
+    }
+
+    private var barColor: Color {
+        if isClipped { return PluckTheme.danger }
+        return db > -6.0 ? PluckTheme.warning : PluckTheme.live
+    }
+
+    var body: some View {
+        let fraction = CGFloat(max(0.0, min(1.0, (db + 60.0) / 60.0)))
+        HStack(spacing: 8) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(PluckTheme.control)
+                    Capsule().fill(barColor).frame(width: geo.size.width * fraction)
+                }
+            }
+            .frame(height: 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isInput ? "Input Level" : "Output Level")
+            .accessibilityValue(String(format: "%.1f dB", db))
+
+            if isClipped {
+                Button("Clip") {
+                    if isInput { model.clearInputClip() } else { model.clearOutputClip() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(PluckTheme.danger)
+                .help("The signal clipped. Click to clear.")
+                .frame(width: 40, alignment: .trailing)
+            } else {
+                Text(db <= -59.9 ? "—" : String(format: "%.0f dB", db))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(PluckTheme.textMuted)
+                    .frame(width: 40, alignment: .trailing)
+            }
+        }
+    }
+}

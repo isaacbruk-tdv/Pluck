@@ -8,7 +8,7 @@ struct ContentView: View {
     static let sidebarCollapsedKey = "pluck.isSidebarCollapsed"
 
     /// Width of the sidebar, including its padding.
-    private static let sidebarWidth: CGFloat = 256
+    private static let sidebarWidth = SignalChainSidebar.width
 
     @ObservedObject var manager: AudioEngineManager
     var fullScreenController: LaunchFullScreenController? = nil
@@ -32,10 +32,12 @@ struct ContentView: View {
                     .transition(.move(edge: .leading))
             }
 
-            editor
+            workspace
         }
-        .frame(minWidth: minWindowWidth, idealWidth: 1580, maxWidth: .infinity, minHeight: editorMinSize.height, idealHeight: 760, maxHeight: .infinity)
+        .frame(minWidth: minWindowWidth, idealWidth: 1580, maxWidth: .infinity, minHeight: editorMinSize.height + AuxDock.barHeight, idealHeight: 760, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: isSidebarCollapsed)
+        .preferredColorScheme(.dark)
+        .tint(PluckTheme.live)
         .navigationTitle(manager.windowTitle)
         .modifier(TitleBarToolbar(
             isSidebarCollapsed: $isSidebarCollapsed,
@@ -51,6 +53,7 @@ struct ContentView: View {
         .onAppear {
             wirePluckMIDIActions()
             manager.activate()
+            manager.auxSendModel.activate()
         }
     }
 
@@ -143,6 +146,31 @@ struct ContentView: View {
                 case .none:
                     break
                 }
+            case .auxMute:
+                switch intent {
+                case .toggle:
+                    manager.auxSendModel.toggleMute()
+                case .setOn:
+                    manager.auxSendModel.setMuted(true)
+                case .setOff:
+                    manager.auxSendModel.setMuted(false)
+                case .none:
+                    break
+                }
+            case .auxSendLevel:
+                manager.auxSendModel.syncSendFromControl()
+            case .auxView:
+                let host = manager.auxEditorHost
+                switch intent {
+                case .toggle:
+                    host.setExpanded(!host.isExpanded)
+                case .setOn:
+                    host.setExpanded(true)
+                case .setOff:
+                    host.setExpanded(false)
+                case .none:
+                    break
+                }
             }
         }
     }
@@ -168,7 +196,7 @@ struct ContentView: View {
     }
 
     /// Smallest size of the plugin editor area for the current plugin. The window's minimum
-    /// height is this height; the sidebar scrolls when it doesn't fit.
+    /// height is this height plus the aux bar; the sidebar scrolls when it doesn't fit.
     private var editorMinSize: CGSize {
         manager.hasAnySupportedPlugin ? manager.selectedPlugin.minimumEditorSize : SupportedPlugin.fallbackMinimumEditorSize
     }
@@ -178,326 +206,31 @@ struct ContentView: View {
         isSidebarCollapsed ? editorMinSize.width : editorMinSize.width + Self.sidebarWidth + 1
     }
 
-    /// Compact Studio Channel Strip sidebar: live transport, meters, and MIDI on top,
-    /// with quiet Audio routing and Buffer controls below.
     private var sidebar: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 10) {
-                // 3-Button Studio Transport Bar: Engine Toggle + Bypass + Mute (Panic)
-                HStack(spacing: 6) {
-                    Button(action: {
-                        if manager.isRunning {
-                            manager.stopEngine()
-                        } else {
-                            manager.startEngine()
-                        }
-                    }) {
-                        HStack(spacing: 5) {
-                            Image(systemName: manager.isRunning ? "stop.fill" : "play.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(manager.isRunning ? "Running" : (manager.engineState == .starting ? "Starting…" : "Start"))
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                        .background(engineButtonBackground)
-                        .foregroundColor(engineButtonForeground)
-                        .cornerRadius(6)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(engineButtonBorder, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .disabled(manager.isBusy || !manager.hasAnySupportedPlugin)
-                    // ⌃Space lives in the Engine menu so it still works while the sidebar is collapsed.
-                    .help(manager.isRunning ? "Stop audio engine (⌃Space)" : "Start audio engine (⌃Space)")
-                    .accessibilityLabel(manager.isRunning ? "Stop Audio Engine" : "Start Audio Engine")
-                    .accessibilityHint("Press Ctrl+Space to toggle audio engine")
+        SignalChainSidebar(manager: manager)
+    }
 
-                    Button(action: {
-                        manager.toggleBypass()
-                    }) {
-                        Text("Bypass")
-                            .font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
-                            .background(manager.isBypassed ? Color.orange.opacity(0.18) : Color.primary.opacity(0.06))
-                            .foregroundColor(manager.isBypassed ? .orange : .primary)
-                            .cornerRadius(6)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(manager.isBypassed ? Color.orange.opacity(0.45) : Color.primary.opacity(0.14), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .help("Bypass plugin processing")
-                    .accessibilityLabel("Bypass Plugin")
-                    .accessibilityValue(manager.isBypassed ? "On" : "Off")
-
-                    Button(action: {
-                        manager.stopEngine()
-                    }) {
-                        Text("Panic")
-                            .font(.system(size: 11, weight: .bold))
-                            .padding(.horizontal, 8)
-                            .frame(height: 28)
-                            .background(Color.red.opacity(0.14))
-                            .foregroundColor(.red)
-                            .cornerRadius(6)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(Color.red.opacity(0.35), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    // ⌘. lives in the Engine menu so it still works while the sidebar is collapsed.
-                    .help("Panic: immediately stop the engine and silence all audio (⌘.)")
-                    .accessibilityLabel("Panic: Immediately Stop Engine and Silence Audio")
-                }
-
-                // Conditional Banners & Status (hidden when running cleanly)
-                if manager.micPermissionDenied {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label("Microphone Access Required", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(.orange)
-                        Button("Open Privacy Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                        .font(.caption2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(7)
-                    .background(Color.orange.opacity(0.15))
-                    .cornerRadius(6)
-                }
-
-                if manager.hasAcousticFeedbackRisk {
-                    HStack(alignment: .center, spacing: 6) {
-                        Image(systemName: "speaker.wave.3.fill")
-                            .foregroundColor(.orange)
-                            .font(.caption2)
-                        Text("Feedback risk — use headphones.")
-                            .font(.caption2)
-                            .foregroundColor(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Color.orange.opacity(0.12))
-                    .cornerRadius(6)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(Color.orange.opacity(0.3), lineWidth: 1)
-                    )
-                }
-
-                if manager.engineState != .running {
-                    let isError = manager.engineState.isError
-                    Text(manager.statusMessage)
-                        .font(.caption2)
-                        .foregroundColor(isError ? .red : .secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(isError ? Color.red.opacity(0.12) : Color.primary.opacity(0.05))
-                        .cornerRadius(6)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(isError ? Color.red.opacity(0.30) : Color.primary.opacity(0.08), lineWidth: 1)
-                        )
-                }
-
-                // Isolated 30 Hz Studio VU Meters
-                LevelMeterView(
-                    model: manager.meterModel,
-                    inputGainModel: manager.inputGainModel,
-                    outputGainModel: manager.outputGainModel
+    /// Helix on top and the aux dock below it, in the same window.
+    private var workspace: some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                editor
+                AuxDock(
+                    model: manager.auxSendModel,
+                    host: manager.auxEditorHost,
+                    availableHeight: geo.size.height
                 )
-
-                // Audio Routing Section
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
-
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("AUDIO")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.secondary)
-
-                    HStack(spacing: 6) {
-                        Text("IN")
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .frame(width: 24, alignment: .leading)
-
-                        Picker("", selection: $manager.selectedInputDevice) {
-                            if let disconnected = manager.disconnectedInputDevice {
-                                Text("\(disconnected.name) (Disconnected)").tag(nil as AudioDevice?)
-                                Divider()
-                            } else {
-                                Text("None").tag(nil as AudioDevice?)
-                            }
-                            ForEach(manager.availableDevices.filter { $0.inputChannels > 0 }, id: \.self) { dev in
-                                Text(dev.name).tag(dev as AudioDevice?)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Input Device")
-
-                        Picker("", selection: $manager.selectedInputChannel) {
-                            if let channels = manager.selectedInputDevice?.inputChannels, channels > 0 {
-                                ForEach(0..<channels, id: \.self) { ch in
-                                    Text("#\(ch + 1)").tag(ch)
-                                }
-                            } else {
-                                Text("—").tag(0)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(width: 52)
-                        .accessibilityLabel("Input Channel")
-                        .help("Input Channel")
-                    }
-
-                    HStack(spacing: 6) {
-                        Text("OUT")
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .frame(width: 24, alignment: .leading)
-
-                        Picker("", selection: $manager.selectedOutputDevice) {
-                            if let disconnected = manager.disconnectedOutputDevice {
-                                Text("\(disconnected.name) (Disconnected)").tag(nil as AudioDevice?)
-                                Divider()
-                            } else {
-                                Text("None").tag(nil as AudioDevice?)
-                            }
-                            ForEach(manager.availableDevices.filter { $0.outputChannels > 0 }, id: \.self) { dev in
-                                Text(dev.name).tag(dev as AudioDevice?)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Output Device")
-                    }
-                }
-
-                // Buffer Size / Latency Section
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 5) {
-                        Text("BUFFER")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.secondary)
-
-                        if let mode = manager.activeTransportMode {
-                            Text(mode.badgeText)
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(mode.isDirect ? .green : .secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(
-                                    Capsule()
-                                        .fill(mode.isDirect ? Color.green.opacity(0.14) : Color.secondary.opacity(0.14))
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(mode.isDirect ? Color.green.opacity(0.32) : Color.secondary.opacity(0.25), lineWidth: 0.5)
-                                )
-                                .lineLimit(1)
-                                .accessibilityLabel("Audio Path: \(mode.badgeText)")
-                                .help(mode.diagnosticsText)
-                        }
-
-                        Spacer(minLength: 4)
-
-                        if let latencyMs = manager.estimatedRoundTripLatencyMs {
-                            let sampleRate = manager.activeSampleRate ?? manager.selectedOutputDevice?.sampleRate ?? 48000
-                            let sampleRateText = CPUMeter.formatSampleRateKHz(sampleRate)
-                            let pluginMs = manager.pluginLatencyMs ?? 0.0
-                            Text(String(format: "%.1f ms · %@ kHz", latencyMs, sampleRateText))
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .help(String(format: "Estimated round-trip latency: %.2f ms (plugin: %.2f ms)", latencyMs, pluginMs))
-                        }
-                    }
-
-                    HStack(spacing: 2) {
-                        ForEach(AudioEngineManager.availableBufferSizes, id: \.self) { size in
-                            let isSelected = manager.selectedBufferSize == size
-                            Button(action: {
-                                manager.selectedBufferSize = size
-                            }) {
-                                Text("\(size)")
-                                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular, design: .monospaced))
-                                    .foregroundColor(isSelected ? .white : .secondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 3)
-                                    .background(isSelected ? Color.accentColor : Color.clear)
-                                    .cornerRadius(4)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            .accessibilityLabel("\(size) Samples Buffer Size")
-                        }
-                    }
-                    .padding(2)
-                    .background(Color(NSColor.controlBackgroundColor).opacity(0.75))
-                    .cornerRadius(6)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                    )
-
-                    if !AudioEngineManager.availableBufferSizes.contains(manager.selectedBufferSize) {
-                        Text("Hardware buffer: \(manager.selectedBufferSize) samples")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-                }
             }
-            .frame(width: Self.sidebarWidth - 24)
-            .padding(12)
         }
-        // Keep scrolled content from drawing up under the window's title bar.
-        .clipped()
-        .frame(width: Self.sidebarWidth)
-        .fixedSize(horizontal: true, vertical: false)
-        .background(Color(NSColor.windowBackgroundColor))
-        .layoutPriority(1)
     }
 
-    private var engineButtonBackground: Color {
-        if manager.isRunning { return Color.green.opacity(0.15) }
-        if manager.isBusy || !manager.hasAnySupportedPlugin { return Color.secondary.opacity(0.15) }
-        return Color.accentColor
+    /// Helix may shrink below its usual minimum height while the aux shares the window.
+    private var hostedEditorMinSize: CGSize {
+        CGSize(width: editorMinSize.width, height: min(editorMinSize.height, AuxDock.minHelixHeight))
     }
 
-    private var engineButtonForeground: Color {
-        if manager.isRunning { return .green }
-        if manager.isBusy || !manager.hasAnySupportedPlugin { return .secondary }
-        return .white
-    }
-
-    private var engineButtonBorder: Color {
-        if manager.isRunning { return Color.green.opacity(0.4) }
-        if manager.isBusy || !manager.hasAnySupportedPlugin { return Color.clear }
-        return Color.accentColor
+    private var dockReserve: CGFloat {
+        AuxDock.barHeight + (manager.auxEditorHost.isExpanded && manager.auxSendModel.selectedPlugin != nil ? 300 : 0)
     }
 
     /// The hosted plugin's editor, or a placeholder while it loads or when it is unavailable.
@@ -525,8 +258,9 @@ struct ContentView: View {
                 // Auto-fit sizes the window for the editor plus whatever sidebar is showing.
                 AUViewRepresentable(
                     audioUnit: unit,
-                    minimumEditorSize: editorMinSize,
+                    minimumEditorSize: hostedEditorMinSize,
                     sidebarWidth: isSidebarCollapsed ? 0 : Self.sidebarWidth + 1,
+                    bottomReserve: dockReserve,
                     shouldSkipWindowResize: {
                         fullScreenController?.isFullScreenTransitionOrPending ?? false
                     }

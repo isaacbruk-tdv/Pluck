@@ -1,0 +1,29 @@
+name: Build app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ aux-ui ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Build
+        run: make release
+      - name: Package
+        run: |
+          mkdir dist
+          ditto build/Release/Pluck.app "dist/Pluck Aux.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Pluck Aux.app" Pluck-Aux.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pluck-Aux
+          path: Pluck-Aux.zip

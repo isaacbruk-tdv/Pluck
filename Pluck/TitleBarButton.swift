@@ -710,7 +710,7 @@ private struct OutputVolumePopover: View {
 }
 
 /// AppKit-backed slider supporting pro-audio Option-click and double-click reset to `0.0 dB`.
-private struct ResettableGainSlider: NSViewRepresentable {
+struct ResettableGainSlider: NSViewRepresentable {
     @Binding var value: Double
     let accessibilityLabel: String
     let accessibilityValue: String

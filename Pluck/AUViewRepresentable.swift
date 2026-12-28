@@ -121,17 +121,21 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
     /// Smallest size the editor is laid out at; below it the editor scrolls instead of shrinking.
     private let minimumEditorSize: CGSize
     private let sidebarWidth: CGFloat
+    /// Height taken below the editor (the aux dock) when fitting the window on load.
+    private let bottomReserve: CGFloat
     private let shouldSkipWindowResize: @MainActor () -> Bool
 
     public init(
         audioUnit: AVAudioUnit?,
         minimumEditorSize: CGSize = .zero,
         sidebarWidth: CGFloat = 257,
+        bottomReserve: CGFloat = 0,
         shouldSkipWindowResize: @escaping @MainActor () -> Bool = { false }
     ) {
         self.audioUnit = audioUnit
         self.minimumEditorSize = minimumEditorSize
         self.sidebarWidth = sidebarWidth
+        self.bottomReserve = bottomReserve
         self.shouldSkipWindowResize = shouldSkipWindowResize
     }
 
@@ -155,6 +159,7 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
                 containerView: containerView,
                 minimumEditorSize: coordinator.minimumEditorSize,
                 sidebarWidth: coordinator.sidebarWidth,
+                bottomReserve: coordinator.bottomReserve,
                 shouldSkipWindowResize: coordinator.shouldSkipWindowResize
             )
         }
@@ -185,6 +190,7 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
     private func syncCoordinator(_ coordinator: Coordinator) {
         coordinator.minimumEditorSize = minimumEditorSize
         coordinator.sidebarWidth = sidebarWidth
+        coordinator.bottomReserve = bottomReserve
         coordinator.shouldSkipWindowResize = shouldSkipWindowResize
     }
 
@@ -274,6 +280,7 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
                             containerView: containerVC.view,
                             minimumEditorSize: coordinator.minimumEditorSize,
                             sidebarWidth: coordinator.sidebarWidth,
+                            bottomReserve: coordinator.bottomReserve,
                             shouldSkipWindowResize: coordinator.shouldSkipWindowResize
                         )
                     } else {
@@ -340,6 +347,7 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
         containerView: NSView,
         minimumEditorSize: CGSize,
         sidebarWidth: CGFloat,
+        bottomReserve: CGFloat,
         shouldSkipWindowResize: @MainActor () -> Bool
     ) {
         guard let window = containerView.window,
@@ -354,8 +362,8 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
             currentFrame: window.frame,
             currentContentSize: currentContentSize,
             chromeSize: frameForZeroContent,
-            nativeSize: nativeSize,
-            minimumEditorSize: minimumEditorSize,
+            nativeSize: NSSize(width: nativeSize.width, height: nativeSize.height + bottomReserve),
+            minimumEditorSize: CGSize(width: minimumEditorSize.width, height: minimumEditorSize.height + bottomReserve),
             sidebarWidth: sidebarWidth,
             visibleFrame: visibleFrame
         ) else {
@@ -381,6 +389,7 @@ public struct AUViewRepresentable: NSViewControllerRepresentable {
         var requestGeneration: Int = 0
         var minimumEditorSize: CGSize = .zero
         var sidebarWidth: CGFloat = 257
+        var bottomReserve: CGFloat = 0
         var shouldSkipWindowResize: @MainActor () -> Bool = { false }
         fileprivate weak var scrollView: AUPluginScrollView?
         var pendingNativeSizeForWindowFit: NSSize?

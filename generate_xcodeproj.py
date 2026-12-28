@@ -33,6 +33,11 @@ pbxproj_content = """// !$*UTF8*$!
 		00000033 /* InputChannelSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000034 /* InputChannelSelect.swift */; };
 		00000035 /* StartupSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000036 /* StartupSettings.swift */; };
 		00000037 /* DonationPromptController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000038 /* DonationPromptController.swift */; };
+		000000f0 /* AuxSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f1 /* AuxSend.swift */; };
+		000000f2 /* AuxEditorHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f3 /* AuxEditorHost.swift */; };
+		000000f4 /* AuxDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f5 /* AuxDock.swift */; };
+		000000f6 /* PluckTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f7 /* PluckTheme.swift */; };
+		000000f8 /* SignalChainSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f9 /* SignalChainSidebar.swift */; };
 		00000039 /* CPUMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000003a /* CPUMeter.swift */; };
 		00000021 /* SupportedPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000022 /* SupportedPlugin.swift */; };
 		00000023 /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000024 /* UpdateController.swift */; };
@@ -74,6 +79,11 @@ pbxproj_content = """// !$*UTF8*$!
 		00000034 /* InputChannelSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputChannelSelect.swift; sourceTree = "<group>"; };
 		00000036 /* StartupSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupSettings.swift; sourceTree = "<group>"; };
 		00000038 /* DonationPromptController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DonationPromptController.swift; sourceTree = "<group>"; };
+		000000f1 /* AuxSend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxSend.swift; sourceTree = "<group>"; };
+		000000f3 /* AuxEditorHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxEditorHost.swift; sourceTree = "<group>"; };
+		000000f5 /* AuxDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxDock.swift; sourceTree = "<group>"; };
+		000000f7 /* PluckTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluckTheme.swift; sourceTree = "<group>"; };
+		000000f9 /* SignalChainSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalChainSidebar.swift; sourceTree = "<group>"; };
 		0000003a /* CPUMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUMeter.swift; sourceTree = "<group>"; };
 		0000001f /* PluckAtomics.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PluckAtomics.h; sourceTree = "<group>"; };
 		00000022 /* SupportedPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportedPlugin.swift; sourceTree = "<group>"; };
@@ -150,6 +160,11 @@ pbxproj_content = """// !$*UTF8*$!
 				00000034 /* InputChannelSelect.swift */,
 				00000036 /* StartupSettings.swift */,
 				00000038 /* DonationPromptController.swift */,
+				000000f1 /* AuxSend.swift */,
+				000000f3 /* AuxEditorHost.swift */,
+				000000f5 /* AuxDock.swift */,
+				000000f7 /* PluckTheme.swift */,
+				000000f9 /* SignalChainSidebar.swift */,
 				0000003a /* CPUMeter.swift */,
 				0000001f /* PluckAtomics.h */,
 				00000015 /* AUViewRepresentable.swift */,
@@ -276,6 +291,11 @@ pbxproj_content = """// !$*UTF8*$!
 				00000033 /* InputChannelSelect.swift in Sources */,
 				00000035 /* StartupSettings.swift in Sources */,
 				00000037 /* DonationPromptController.swift in Sources */,
+				000000f0 /* AuxSend.swift in Sources */,
+				000000f2 /* AuxEditorHost.swift in Sources */,
+				000000f4 /* AuxDock.swift in Sources */,
+				000000f6 /* PluckTheme.swift in Sources */,
+				000000f8 /* SignalChainSidebar.swift in Sources */,
 				00000039 /* CPUMeter.swift in Sources */,
 				00000014 /* AUViewRepresentable.swift in Sources */,
 			);
@@ -401,7 +421,7 @@ pbxproj_content = """// !$*UTF8*$!
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = pl.tepper.Pluck;
+				PRODUCT_BUNDLE_IDENTIFIER = mx.mercamind.PluckAux;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = Pluck/PluckAtomics.h;
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -428,7 +448,7 @@ pbxproj_content = """// !$*UTF8*$!
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = pl.tepper.Pluck;
+				PRODUCT_BUNDLE_IDENTIFIER = mx.mercamind.PluckAux;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = Pluck/PluckAtomics.h;
 				SWIFT_STRICT_CONCURRENCY = complete;

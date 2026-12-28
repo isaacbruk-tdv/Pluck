@@ -7,6 +7,12 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
     case fullScreenHelix
     case toggleEngine
     case bypassPlugin
+    case auxMute
+    case auxSendLevel
+    case auxView
+
+    /// Follows the CC value (an expression pedal) instead of being triggered by it.
+    public var isContinuous: Bool { self == .auxSendLevel }
 
     public var id: String { rawValue }
 
@@ -18,6 +24,9 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .toggleEngine: return 3
         case .bypassPlugin: return 4
         case .inputMute: return 5
+        case .auxMute: return 6
+        case .auxSendLevel: return 7
+        case .auxView: return 8
         }
     }
 
@@ -28,6 +37,9 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case 3: self = .toggleEngine
         case 4: self = .bypassPlugin
         case 5: self = .inputMute
+        case 6: self = .auxMute
+        case 7: self = .auxSendLevel
+        case 8: self = .auxView
         default: return nil
         }
     }
@@ -39,6 +51,9 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .fullScreenHelix: return "Full-Screen Helix"
         case .toggleEngine: return "Start / Stop Engine"
         case .bypassPlugin: return "Bypass Plugin"
+        case .auxMute: return "Aux Mute"
+        case .auxSendLevel: return "Aux Send Level"
+        case .auxView: return "Show / Hide Aux"
         }
     }
 
@@ -49,6 +64,9 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .fullScreenHelix: return "Full Screen"
         case .toggleEngine: return "Engine"
         case .bypassPlugin: return "Bypass"
+        case .auxMute: return "Aux Mute"
+        case .auxSendLevel: return "Aux Send"
+        case .auxView: return "Aux View"
         }
     }
 
@@ -64,6 +82,12 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
             return "Starts or stops the audio engine (works even while the engine is stopped)."
         case .bypassPlugin:
             return "Bypasses plugin DSP processing so dry guitar signal passes through."
+        case .auxMute:
+            return "Stops feeding the aux plugin while its reverb or delay tail rings out."
+        case .auxSendLevel:
+            return "Follows an expression pedal (CC): heel is silent, toe is 0 dB."
+        case .auxView:
+            return "Shows or hides the aux plugin under Helix (sound is not affected)."
         }
     }
 }

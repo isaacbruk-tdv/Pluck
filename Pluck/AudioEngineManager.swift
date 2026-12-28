@@ -253,9 +253,13 @@ protocol AudioBackendControlling: AnyObject, Sendable {
     func setOutputGainDB(_ gainDB: Float)
     func stopAll()
     func midiScheduleBlock(for audioUnit: AVAudioUnit?) -> AUScheduleMIDIEventBlock?
+    /// Sets the plugin for the aux send, used the next time the graph is built. `nil` removes it.
+    func setAux(unit: AVAudioUnit?, control: AuxSendControl)
 }
 
 extension AudioBackendControlling {
+    func setAux(unit: AVAudioUnit?, control: AuxSendControl) {}
+
     func midiScheduleBlock(for audioUnit: AVAudioUnit?) -> AUScheduleMIDIEventBlock? {
         audioUnit?.auAudioUnit.scheduleMIDIEventBlock
     }
@@ -273,6 +277,8 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
     private var gainNode: AVAudioUnitEffect?
     private var gainUnit: RampedGainAudioUnit?
     private var inputCapturer: AudioInputCapturer?
+    private var auxUnit: AVAudioUnit?
+    private var auxControl: AuxSendControl?
 
     deinit {
         stopAll()
@@ -716,16 +722,61 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
             engine.connect(upstreamNode, to: au, fromBus: 0, toBus: 0, format: monoFormat)
         }
 
+        // Output gain comes after the aux return, so Output Mute silences the aux too.
+        let postAuxNode = attachAuxSend(in: engine, source: au, format: stereoFormat) ?? au
+
         if let gain = RampedGainAudioUnit.makeNode(initialGainDB: outputGainDB, dspLoadMetrics: dspLoadMetrics) {
             self.gainNode = gain.node
             self.gainUnit = gain.unit
             engine.attach(gain.node)
-            engine.connect(au, to: gain.node, fromBus: 0, toBus: 0, format: stereoFormat)
+            engine.connect(postAuxNode, to: gain.node, fromBus: 0, toBus: 0, format: stereoFormat)
             engine.connect(gain.node, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereoFormat)
         } else {
-            engine.connect(au, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereoFormat)
+            engine.connect(postAuxNode, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereoFormat)
         }
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: stereoFormat)
+    }
+
+    func setAux(unit: AVAudioUnit?, control: AuxSendControl) {
+        auxUnit = unit
+        auxControl = control
+    }
+
+    /// Splits `source` into a dry path and a send -> plugin -> return path, and sums both.
+    /// The dry path is not delayed to match the plugin's latency: with a fully wet effect that
+    /// latency is only pre-delay, and delaying the dry guitar would be worse to play through.
+    /// Returns the summing node, or `nil` when there is no aux plugin.
+    private func attachAuxSend(in engine: AVAudioEngine, source: AVAudioNode, format: AVAudioFormat) -> AVAudioNode? {
+        guard let auxUnit, let auxControl else { return nil }
+        let levels = auxControl.effectiveLevels
+        guard let send = RampedGainAudioUnit.makeNode(initialGainDB: levels.send),
+              let ret = RampedGainAudioUnit.makeNode(initialGainDB: levels.return) else { return nil }
+
+        if let oldEngine = auxUnit.engine, oldEngine !== engine {
+            oldEngine.detach(auxUnit)
+        }
+        let sum = AVAudioMixerNode()
+        engine.attach(send.node)
+        engine.attach(ret.node)
+        engine.attach(sum)
+        if auxUnit.engine !== engine {
+            engine.attach(auxUnit)
+        }
+
+        engine.connect(
+            source,
+            to: [
+                AVAudioConnectionPoint(node: sum, bus: 0),
+                AVAudioConnectionPoint(node: send.node, bus: 0)
+            ],
+            fromBus: 0,
+            format: format
+        )
+        engine.connect(send.node, to: auxUnit, fromBus: 0, toBus: 0, format: format)
+        engine.connect(auxUnit, to: ret.node, fromBus: 0, toBus: 0, format: format)
+        engine.connect(ret.node, to: sum, fromBus: 0, toBus: 1, format: format)
+        auxControl.attach(sendUnit: send.unit, returnUnit: ret.unit)
+        return sum
     }
 
     private func installOutputMetricsTap(on engine: AVAudioEngine, ringBuffer: AudioRingBuffer) {
@@ -809,6 +860,7 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         inputGainUnit = nil
         gainNode = nil
         gainUnit = nil
+        auxControl?.detach()
     }
 
     private static func calculateMetrics(buffer: AVAudioPCMBuffer) -> (rms: Float, peak: Float) {
@@ -862,6 +914,7 @@ private final class AudioQueueWorker: @unchecked Sendable {
     private var currentInputGainDB: Float = InputGain.unityDB
     private var currentInputMuted: Bool = false
     private var currentOutputGainDB: Float = OutputGain.unityDB
+    private var auxUnit: AVAudioUnit? = nil
     private weak var owner: AudioEngineManager?
 
     init(
@@ -914,6 +967,15 @@ private final class AudioQueueWorker: @unchecked Sendable {
             guard let self = self else { return }
             self.currentOutputGainDB = gainDB
             self.backend.setOutputGainDB(gainDB)
+        }
+    }
+
+    /// Swaps the aux plugin. A running engine keeps the old graph until it is reconfigured.
+    func setAux(unit: UncheckedSendable<AVAudioUnit?>, control: AuxSendControl) {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.auxUnit = unit.value
+            self.backend.setAux(unit: unit.value, control: control)
         }
     }
 
@@ -1240,7 +1302,10 @@ private final class AudioQueueWorker: @unchecked Sendable {
                 shouldStart: true
             )
 
-            midiManager.attachAudioUnitSink(backend.midiScheduleBlock(for: activeUnit))
+            midiManager.attachAudioUnitSink(
+                backend.midiScheduleBlock(for: activeUnit),
+                auxScheduleBlock: auxUnit.flatMap { backend.midiScheduleBlock(for: $0) }
+            )
 
             let inLatency = hardware.getDeviceLatencyFrames(deviceID: input.deviceID, isInput: true)
             let outLatency = hardware.getDeviceLatencyFrames(deviceID: targetDeviceID, isInput: false)
@@ -1361,6 +1426,8 @@ public final class AudioEngineManager: ObservableObject {
     public let inputGainModel: InputGainModel
     public let outputGainModel: OutputGainModel
     public let midiManager: MIDIManager
+    public let auxSendModel: AuxSendModel
+    let auxEditorHost: AuxEditorHost
 
     @Published public private(set) var engineState: EngineState = .idle
     @Published public private(set) var activeUnit: AVAudioUnit? = nil
@@ -1540,7 +1607,7 @@ public final class AudioEngineManager: ObservableObject {
             userDefaults: .standard,
             fileManager: .default,
             stateDirectoryURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("Pluck", isDirectory: true),
+                .appendingPathComponent("Pluck Aux", isDirectory: true),
             autoActivate: autoActivate
         )
     }
@@ -1564,6 +1631,8 @@ public final class AudioEngineManager: ObservableObject {
         self.inputGainModel = InputGainModel(userDefaults: userDefaults)
         self.outputGainModel = OutputGainModel(userDefaults: userDefaults)
         self.midiManager = MIDIManager(hardware: midiHardware, userDefaults: userDefaults)
+        self.auxSendModel = AuxSendModel(userDefaults: userDefaults, stateDirectoryURL: stateDirectoryURL)
+        self.auxEditorHost = AuxEditorHost(userDefaults: userDefaults)
         self.userDefaults = userDefaults
         self.fileManager = fileManager
         self.stateDirectoryURL = stateDirectoryURL
@@ -1636,6 +1705,20 @@ public final class AudioEngineManager: ObservableObject {
         self.outputGainModel.onGainChanged = { [weak self] gainDB in
             self?.worker.setOutputGainDB(gainDB)
         }
+        self.auxSendModel.onUnitChanged = { [weak self] unit in
+            guard let self = self else { return }
+            // The editor goes first, so its view never outlives the plugin.
+            self.auxEditorHost.setUnit(unit)
+            self.worker.setAux(unit: UncheckedSendable(value: unit), control: self.auxSendModel.control)
+            self.scheduleReconfigurationIfNeeded()
+        }
+        self.auxSendModel.onMIDIChannelChanged = { [weak self] channel in
+            self?.midiManager.setAuxChannel(channel)
+        }
+        let auxControl = self.auxSendModel.control
+        self.midiManager.setAuxLevelHandler { value in
+            auxControl.setSendDB(AuxSendControl.sendDB(forMIDIValue: value))
+        }
 
         if autoActivate {
             activate()
@@ -1678,6 +1761,7 @@ public final class AudioEngineManager: ObservableObject {
     }
 
     public func savePluginState() {
+        auxSendModel.saveState()
         guard let plugin = loadedPlugin,
               let au = activeUnit?.auAudioUnit,
               let state = au.fullState,
@@ -1985,6 +2069,7 @@ public final class AudioEngineManager: ObservableObject {
         inputGainModel.cancelCalibration()
         inputGainModel.persistCurrentGain()
         outputGainModel.persistCurrentGain()
+        auxSendModel.prepareForTermination()
         savePluginState()
         stopMeterTimer()
         endActivityAssertion()
@@ -2023,6 +2108,7 @@ public final class AudioEngineManager: ObservableObject {
         - Input Gain: \(InputGain.formattedDB(inputGainModel.gainDB))\(inputGainModel.isMuted ? " (Muted)" : "")
         - Output Gain: \(OutputGain.formattedDB(outputGainModel.gainDB))
         - Bypassed: \(isBypassed)
+        - Aux Send: \(auxSendModel.diagnosticsText)
         - Startup: Full Screen=\(userDefaults.bool(forKey: StartupPreferenceKeys.openInFullScreen)), Auto-Start Engine=\(userDefaults.bool(forKey: StartupPreferenceKeys.autoStartEngine)), Auto-Reconnect Audio=\(StartupPreferenceKeys.isAutoReconnectEnabled(in: userDefaults))
         \(midiManager.buildDiagnosticsSection())
         """
