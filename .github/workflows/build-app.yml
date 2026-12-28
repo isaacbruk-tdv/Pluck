@@ -10,12 +10,21 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two pools, because the arm64 one is sometimes out of machines.
+        os: [ macos-latest, macos-15-intel ]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
       - name: Build
         run: make release
       - name: Package
@@ -25,5 +34,5 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "dist/Pluck Aux.app" Pluck-Aux.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Pluck-Aux
+          name: Pluck-Aux-${{ matrix.os }}
           path: Pluck-Aux.zip
