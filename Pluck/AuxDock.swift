@@ -85,17 +85,29 @@ struct AuxDock: View {
 
             switch model.status {
             case .ready:
+                Picker("", selection: Binding(get: { model.mode }, set: { model.setMode($0) })) {
+                    ForEach(AuxMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help(model.mode.helpText)
+                .accessibilityLabel("Aux Routing")
                 Spacer(minLength: 8)
+                if model.mode == .send {
+                    AuxLevelSlider(
+                        title: "Send",
+                        db: model.sendDB,
+                        isDimmed: model.isMuted,
+                        onChange: { model.setSendDB($0, persist: false) },
+                        onReset: { model.setSendDB(OutputGain.unityDB) },
+                        onCommit: { model.persistLevels() }
+                    )
+                }
                 AuxLevelSlider(
-                    title: "Send",
-                    db: model.sendDB,
-                    isDimmed: model.isMuted,
-                    onChange: { model.setSendDB($0, persist: false) },
-                    onReset: { model.setSendDB(OutputGain.unityDB) },
-                    onCommit: { model.persistLevels() }
-                )
-                AuxLevelSlider(
-                    title: "Return",
+                    title: model.mode == .series ? "Level" : "Return",
                     db: model.returnDB,
                     isDimmed: false,
                     onChange: { model.setReturnDB($0, persist: false) },
@@ -105,7 +117,7 @@ struct AuxDock: View {
                 PluckPillButton(
                     title: "Mute",
                     isOn: model.isMuted,
-                    help: "Stop feeding the aux; its tail rings out"
+                    help: "Take the plugin out; its tail rings out and the guitar keeps playing"
                 ) {
                     model.toggleMute()
                 }
@@ -128,7 +140,7 @@ struct AuxDock: View {
                 Button("Try again") { model.retry() }.controlSize(.small)
                 Spacer()
             case .empty:
-                Text("Add a reverb or delay in parallel, after Helix.")
+                Text("Add a reverb or delay after Helix.")
                     .font(.system(size: 12))
                     .foregroundColor(PluckTheme.textMuted)
                     .lineLimit(1)
@@ -201,7 +213,7 @@ private struct AuxLevelSlider: View {
                 onReset: onReset,
                 onCommit: onCommit
             )
-            .frame(minWidth: 70, idealWidth: 120, maxWidth: 150)
+            .frame(minWidth: 50, idealWidth: 110, maxWidth: 140)
             Text(OutputGain.formattedDB(db))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(isDimmed ? PluckTheme.danger : PluckTheme.text)

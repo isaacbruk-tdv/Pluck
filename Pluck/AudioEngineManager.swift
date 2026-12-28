@@ -743,19 +743,22 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
     }
 
     /// Splits `source` into a dry path and a send -> plugin -> return path, and sums both.
+    /// `AuxSendControl` turns that into series, parallel or send by setting the levels.
     /// The dry path is not delayed to match the plugin's latency: with a fully wet effect that
     /// latency is only pre-delay, and delaying the dry guitar would be worse to play through.
     /// Returns the summing node, or `nil` when there is no aux plugin.
     private func attachAuxSend(in engine: AVAudioEngine, source: AVAudioNode, format: AVAudioFormat) -> AVAudioNode? {
         guard let auxUnit, let auxControl else { return nil }
         let levels = auxControl.effectiveLevels
-        guard let send = RampedGainAudioUnit.makeNode(initialGainDB: levels.send),
+        guard let dry = RampedGainAudioUnit.makeNode(initialGainDB: levels.dry),
+              let send = RampedGainAudioUnit.makeNode(initialGainDB: levels.send),
               let ret = RampedGainAudioUnit.makeNode(initialGainDB: levels.return) else { return nil }
 
         if let oldEngine = auxUnit.engine, oldEngine !== engine {
             oldEngine.detach(auxUnit)
         }
         let sum = AVAudioMixerNode()
+        engine.attach(dry.node)
         engine.attach(send.node)
         engine.attach(ret.node)
         engine.attach(sum)
@@ -766,16 +769,17 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         engine.connect(
             source,
             to: [
-                AVAudioConnectionPoint(node: sum, bus: 0),
+                AVAudioConnectionPoint(node: dry.node, bus: 0),
                 AVAudioConnectionPoint(node: send.node, bus: 0)
             ],
             fromBus: 0,
             format: format
         )
+        engine.connect(dry.node, to: sum, fromBus: 0, toBus: 0, format: format)
         engine.connect(send.node, to: auxUnit, fromBus: 0, toBus: 0, format: format)
         engine.connect(auxUnit, to: ret.node, fromBus: 0, toBus: 0, format: format)
         engine.connect(ret.node, to: sum, fromBus: 0, toBus: 1, format: format)
-        auxControl.attach(sendUnit: send.unit, returnUnit: ret.unit)
+        auxControl.attach(dryUnit: dry.unit, sendUnit: send.unit, returnUnit: ret.unit)
         return sum
     }
 

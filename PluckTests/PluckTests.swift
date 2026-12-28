@@ -4484,6 +4484,22 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(control.effectiveLevels.send, -6)
     }
 
+    func testAuxModesSetThePathLevels() {
+        let control = AuxSendControl(sendDB: -9, returnDB: 0, mode: .send)
+        XCTAssertEqual(control.effectiveLevels.dry, 0)
+        XCTAssertEqual(control.effectiveLevels.send, -9)
+        control.setMode(.parallel)
+        XCTAssertEqual(control.effectiveLevels.dry, 0)
+        XCTAssertEqual(control.effectiveLevels.send, 0)
+        control.setMode(.series)
+        XCTAssertTrue(OutputGain.isMuted(control.effectiveLevels.dry))
+        XCTAssertEqual(control.effectiveLevels.send, 0)
+        // Muting in series must not silence the guitar.
+        control.setMuted(true)
+        XCTAssertEqual(control.effectiveLevels.dry, 0)
+        XCTAssertTrue(OutputGain.isMuted(control.effectiveLevels.send))
+    }
+
     func testAuxSendLevelFollowsMappedPedalAndIsNotForwarded() {
         let sink = MIDISink()
         let control = AuxSendControl(sendDB: 0, returnDB: 0)

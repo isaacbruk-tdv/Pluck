@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Aux send**: one extra Audio Unit effect in parallel after Helix, docked under the Helix editor in the same window (or in its own window), with send, return, mute and saved state. **Pluck Control** can learn **Aux Mute**, **Aux Send Level** (expression pedal) and **Show / Hide Aux**, and one MIDI channel can be routed to the aux plugin instead of Helix.
+- **Aux send**: one extra Audio Unit effect after Helix, switchable between **Series**, **Parallel** and **Send** while playing, docked under the Helix editor in the same window (or in its own window), with send, return, mute and saved state. **Pluck Control** can learn **Aux Mute**, **Aux Send Level** (expression pedal) and **Show / Hide Aux**, and one MIDI channel can be routed to the aux plugin instead of Helix.
 
 ### Changed
 - **Sidebar** laid out in signal order (Input, Helix, Aux, Output) with a mute on each stage, and Panic moved to the bottom, away from Start.

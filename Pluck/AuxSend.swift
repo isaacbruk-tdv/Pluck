@@ -73,39 +73,79 @@ public struct AuxPlugin: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// How the aux plugin sits in the signal. All three use the same audio graph and differ only in
+/// levels, so switching while playing is a 5 ms crossfade, not a restart.
+public enum AuxMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    /// Helix -> plugin -> mix. The plugin's own Mix control sets dry and wet.
+    case series
+    /// Helix -> mix, plus the full signal -> plugin -> mix.
+    case parallel
+    /// Helix -> mix, plus an adjustable send -> plugin -> mix.
+    case send
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .series: return "Series"
+        case .parallel: return "Parallel"
+        case .send: return "Send"
+        }
+    }
+
+    public var helpText: String {
+        switch self {
+        case .series: return "All of Helix goes through the plugin. Set dry and wet with the plugin's own Mix."
+        case .parallel: return "Helix goes to the mix, and the plugin gets the full signal alongside. Set the plugin to 100% wet."
+        case .send: return "Helix goes to the mix, and Send sets how much feeds the plugin. Set the plugin to 100% wet."
+        }
+    }
+}
+
 /// Thread-safe levels for the aux send, shared by the UI, the audio queue and CoreMIDI callbacks.
 /// A MIDI pedal writes straight to the gain unit's atomic target, so sweeps don't wait for the UI.
 final class AuxSendControl: @unchecked Sendable {
     private let lock = UnfairLock()
     private var sendDB: Float
     private var returnDB: Float
+    private var mode: AuxMode
     private var isMuted = false
+    private var dryUnit: RampedGainAudioUnit?
     private var sendUnit: RampedGainAudioUnit?
     private var returnUnit: RampedGainAudioUnit?
 
-    init(sendDB: Float, returnDB: Float) {
+    init(sendDB: Float, returnDB: Float, mode: AuxMode = .send) {
+        self.mode = mode
         self.sendDB = OutputGain.clamp(sendDB)
         self.returnDB = OutputGain.clamp(returnDB)
     }
 
     var currentSendDB: Float { lock.withLock { sendDB } }
 
-    /// Levels to build the graph with: `(send, return)` with mute already applied to the send.
-    var effectiveLevels: (send: Float, return: Float) {
-        lock.withLock { (isMuted ? OutputGain.mutedDB : sendDB, returnDB) }
+    /// Levels of the three paths with mode and mute applied. Muting in series brings the dry
+    /// path back, so it takes the plugin out without silencing the guitar.
+    var effectiveLevels: (dry: Float, send: Float, return: Float) {
+        lock.withLock { levelsLocked() }
+    }
+
+    func setMode(_ newMode: AuxMode) {
+        lock.withLock {
+            mode = newMode
+            applyLocked()
+        }
     }
 
     func setSendDB(_ db: Float) {
         lock.withLock {
             sendDB = OutputGain.clamp(db)
-            applySendLocked()
+            applyLocked()
         }
     }
 
     func setReturnDB(_ db: Float) {
         lock.withLock {
             returnDB = OutputGain.clamp(db)
-            returnUnit?.setGainDB(returnDB)
+            applyLocked()
         }
     }
 
@@ -113,21 +153,22 @@ final class AuxSendControl: @unchecked Sendable {
     func setMuted(_ muted: Bool) {
         lock.withLock {
             isMuted = muted
-            applySendLocked()
+            applyLocked()
         }
     }
 
-    func attach(sendUnit: RampedGainAudioUnit, returnUnit: RampedGainAudioUnit) {
+    func attach(dryUnit: RampedGainAudioUnit, sendUnit: RampedGainAudioUnit, returnUnit: RampedGainAudioUnit) {
         lock.withLock {
+            self.dryUnit = dryUnit
             self.sendUnit = sendUnit
             self.returnUnit = returnUnit
-            applySendLocked()
-            returnUnit.setGainDB(returnDB)
+            applyLocked()
         }
     }
 
     func detach() {
         lock.withLock {
+            dryUnit = nil
             sendUnit = nil
             returnUnit = nil
         }
@@ -139,8 +180,17 @@ final class AuxSendControl: @unchecked Sendable {
         return OutputGain.db(fromSliderPosition: position)
     }
 
-    private func applySendLocked() {
-        sendUnit?.setGainDB(isMuted ? OutputGain.mutedDB : sendDB)
+    private func levelsLocked() -> (dry: Float, send: Float, return: Float) {
+        let dry = mode == .series && !isMuted ? OutputGain.mutedDB : OutputGain.unityDB
+        let feed = mode == .send ? sendDB : OutputGain.unityDB
+        return (dry, isMuted ? OutputGain.mutedDB : feed, returnDB)
+    }
+
+    private func applyLocked() {
+        let levels = levelsLocked()
+        dryUnit?.setGainDB(levels.dry)
+        sendUnit?.setGainDB(levels.send)
+        returnUnit?.setGainDB(levels.return)
     }
 }
 
@@ -167,6 +217,7 @@ public final class AuxSendModel: ObservableObject {
     @Published public private(set) var sendDB: Float
     @Published public private(set) var returnDB: Float
     @Published public private(set) var isMuted = false
+    @Published public private(set) var mode: AuxMode
     /// MIDI channel (`1...16`) routed to the aux plugin instead of Helix, or `nil` for none.
     @Published public private(set) var midiChannel: Int?
 
@@ -183,6 +234,7 @@ public final class AuxSendModel: ObservableObject {
         static let sendDB = "pluck.aux.sendDB"
         static let returnDB = "pluck.aux.returnDB"
         static let midiChannel = "pluck.aux.midiChannel"
+        static let mode = "pluck.aux.mode"
         static let loadInProgress = "pluck.aux.loadInProgress"
     }
 
@@ -204,7 +256,9 @@ public final class AuxSendModel: ObservableObject {
         let ret = savedLevel(Keys.returnDB, fallback: OutputGain.unityDB)
         self.sendDB = send
         self.returnDB = ret
-        self.control = AuxSendControl(sendDB: send, returnDB: ret)
+        let savedMode = userDefaults.string(forKey: Keys.mode).flatMap(AuxMode.init(rawValue:)) ?? .send
+        self.mode = savedMode
+        self.control = AuxSendControl(sendDB: send, returnDB: ret, mode: savedMode)
 
         if let channel = userDefaults.object(forKey: Keys.midiChannel) as? Int, (1...16).contains(channel) {
             self.midiChannel = channel
@@ -353,6 +407,12 @@ public final class AuxSendModel: ObservableObject {
         if persist { persistLevels() }
     }
 
+    public func setMode(_ newMode: AuxMode) {
+        mode = newMode
+        control.setMode(newMode)
+        userDefaults.set(newMode.rawValue, forKey: Keys.mode)
+    }
+
     public func setMuted(_ muted: Bool) {
         isMuted = muted
         control.setMuted(muted)
@@ -431,7 +491,7 @@ public final class AuxSendModel: ObservableObject {
         case .failed(let message): state = message
         }
         let latencyMs = (unit?.auAudioUnit.latency ?? 0.0) * 1000.0
-        return "\(plugin.name) [\(state)], send \(OutputGain.formattedDB(sendDB))\(isMuted ? " (muted)" : ""), "
+        return "\(plugin.name) [\(state)], \(mode.displayName), send \(OutputGain.formattedDB(sendDB))\(isMuted ? " (muted)" : ""), "
             + "return \(OutputGain.formattedDB(returnDB)), latency \(String(format: "%.2f", latencyMs)) ms, "
             + "MIDI \(midiChannel.map { "Ch \($0)" } ?? "off")"
     }
