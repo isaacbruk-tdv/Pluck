@@ -13,7 +13,7 @@ struct AuxDock: View {
     let availableHeight: CGFloat
 
     @AppStorage(AuxDock.heightKey) private var storedHeight: Double = 300
-    @State private var dragStartHeight: CGFloat?
+    @State private var dragStartHeight: CGFloat? = nil
 
     static let heightKey = "pluck.aux.dockHeight"
 

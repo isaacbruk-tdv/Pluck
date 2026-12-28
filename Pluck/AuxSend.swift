@@ -212,14 +212,14 @@ private struct AuxUnitBox: @unchecked Sendable {
 @MainActor
 public final class AuxSendModel: ObservableObject {
     @Published public private(set) var availablePlugins: [AuxPlugin] = []
-    @Published public private(set) var selectedPlugin: AuxPlugin?
+    @Published public private(set) var selectedPlugin: AuxPlugin? = nil
     @Published public private(set) var status: AuxSendStatus = .empty
     @Published public private(set) var sendDB: Float
     @Published public private(set) var returnDB: Float
     @Published public private(set) var isMuted = false
     @Published public private(set) var mode: AuxMode
     /// MIDI channel (`1...16`) routed to the aux plugin instead of Helix, or `nil` for none.
-    @Published public private(set) var midiChannel: Int?
+    @Published public private(set) var midiChannel: Int? = nil
 
     public private(set) var unit: AVAudioUnit?
 
