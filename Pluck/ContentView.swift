@@ -215,6 +215,7 @@ struct ContentView: View {
         GeometryReader { geo in
             VStack(spacing: 0) {
                 editor
+                    .background(Color.black)
                 AuxDock(
                     model: manager.auxSendModel,
                     host: manager.auxEditorHost,

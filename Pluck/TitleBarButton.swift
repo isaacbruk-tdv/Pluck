@@ -725,6 +725,7 @@ struct ResettableGainSlider: NSViewRepresentable {
         let slider = ResettableNSSlider(value: value, minValue: 0.0, maxValue: 1.0, target: context.coordinator, action: #selector(Coordinator.valueChanged(_:)))
         slider.isContinuous = true
         slider.controlSize = .regular
+        slider.trackFillColor = NSColor(PluckTheme.live)
         slider.onReset = {
             context.coordinator.parent.onReset()
         }
