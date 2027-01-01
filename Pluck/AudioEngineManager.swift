@@ -771,6 +771,9 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
             engine.connect(upstreamNode, to: au, fromBus: 0, toBus: 0, format: monoFormat)
         }
 
+        TempoClock.shared.connect(to: au)
+        if let auxUnit { TempoClock.shared.connect(to: auxUnit) }
+
         // Output gain comes after the aux return, so Output Mute silences the aux too.
         let postAuxNode = attachAuxSend(in: engine, source: au, format: stereoFormat) ?? au
 
@@ -1531,6 +1534,7 @@ public final class AudioEngineManager: ObservableObject {
     public let auxSendModel: AuxSendModel
     let auxEditorHost: AuxEditorHost
     let tunerModel: TunerModel
+    let tempoModel: TempoModel
 
     @Published public private(set) var engineState: EngineState = .idle
     @Published public private(set) var activeUnit: AVAudioUnit? = nil {
@@ -1754,6 +1758,7 @@ public final class AudioEngineManager: ObservableObject {
         self.auxSendModel = AuxSendModel(userDefaults: userDefaults, stateDirectoryURL: stateDirectoryURL)
         self.auxEditorHost = AuxEditorHost(userDefaults: userDefaults)
         self.tunerModel = TunerModel(userDefaults: userDefaults)
+        self.tempoModel = TempoModel(userDefaults: userDefaults)
         self.userDefaults = userDefaults
         self.fileManager = fileManager
         self.stateDirectoryURL = stateDirectoryURL
@@ -1825,6 +1830,9 @@ public final class AudioEngineManager: ObservableObject {
         }
         self.outputGainModel.onGainChanged = { [weak self] _ in
             self?.applyOutputGain()
+        }
+        self.midiManager.onTapTempo = { [weak self] time in
+            self?.tempoModel.tap(at: time)
         }
         self.tunerModel.onSilenceChanged = { [weak self] _ in
             self?.applyOutputGain()
@@ -2230,6 +2238,7 @@ public final class AudioEngineManager: ObservableObject {
         - Input Device: \(selectedInputDevice?.name ?? "None") [\(selectedInputDevice?.uid ?? "-")] (Ch \(selectedInputChannel + 1), \(Int(selectedInputDevice?.sampleRate ?? 0)) Hz)
         - Output Device: \(selectedOutputDevice?.name ?? "None") [\(selectedOutputDevice?.uid ?? "-")] (\(Int(selectedOutputDevice?.sampleRate ?? 0)) Hz, multiOut=\(selectedOutputDevice?.isMultiOutput ?? false))
         - Output Routing: Ch \(outputRouting.firstChannel + 1)-\(outputRouting.firstChannel + 2), \(outputRouting.mode.rawValue)
+        - Tempo: \(tempoModel.bpm) BPM
         - Buffer Size: \(selectedBufferSize) samples
         - Audio Path: \(activeTransportMode?.diagnosticsText ?? "Inactive")
         - Est. Round-Trip Latency: \(latencyText) (Plugin: \(pluginLatencyText))\(activeSampleRate.map { String(format: "\n        - Active Sample Rate: %d Hz", Int($0.rounded())) } ?? "")

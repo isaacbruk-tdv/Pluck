@@ -41,6 +41,7 @@ pbxproj_content = """// !$*UTF8*$!
 		000000fc /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000fd /* Appearance.swift */; };
 		000000fe /* Tuner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000ff /* Tuner.swift */; };
 		00000101 /* MIDIRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000102 /* MIDIRoute.swift */; };
+		00000103 /* Tempo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000104 /* Tempo.swift */; };
 		00000039 /* CPUMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000003a /* CPUMeter.swift */; };
 		00000021 /* SupportedPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000022 /* SupportedPlugin.swift */; };
 		00000023 /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000024 /* UpdateController.swift */; };
@@ -90,6 +91,7 @@ pbxproj_content = """// !$*UTF8*$!
 		000000fd /* Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Appearance.swift; sourceTree = "<group>"; };
 		000000ff /* Tuner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tuner.swift; sourceTree = "<group>"; };
 		00000102 /* MIDIRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIRoute.swift; sourceTree = "<group>"; };
+		00000104 /* Tempo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tempo.swift; sourceTree = "<group>"; };
 		0000003a /* CPUMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUMeter.swift; sourceTree = "<group>"; };
 		0000001f /* PluckAtomics.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PluckAtomics.h; sourceTree = "<group>"; };
 		00000022 /* SupportedPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportedPlugin.swift; sourceTree = "<group>"; };
@@ -174,6 +176,7 @@ pbxproj_content = """// !$*UTF8*$!
 				000000fd /* Appearance.swift */,
 				000000ff /* Tuner.swift */,
 				00000102 /* MIDIRoute.swift */,
+				00000104 /* Tempo.swift */,
 				0000003a /* CPUMeter.swift */,
 				0000001f /* PluckAtomics.h */,
 				00000015 /* AUViewRepresentable.swift */,
@@ -308,6 +311,7 @@ pbxproj_content = """// !$*UTF8*$!
 				000000fc /* Appearance.swift in Sources */,
 				000000fe /* Tuner.swift in Sources */,
 				00000101 /* MIDIRoute.swift in Sources */,
+				00000103 /* Tempo.swift in Sources */,
 				00000039 /* CPUMeter.swift in Sources */,
 				00000014 /* AUViewRepresentable.swift in Sources */,
 			);

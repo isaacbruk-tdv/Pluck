@@ -4387,6 +4387,48 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(route.mode, .alternate)
     }
 
+    // MARK: - Tempo
+
+    func testTapTempoAveragesTapsAndStartsOverAfterAPause() throws {
+        var tap = TapTempo()
+        XCTAssertNil(tap.tap(at: 0))
+        for (index, time) in [0.51, 0.99, 1.5, 2.0].enumerated() {
+            let bpm = try XCTUnwrap(tap.tap(at: time))
+            if index == 3 { XCTAssertEqual(bpm, 120, accuracy: 0.5) }
+        }
+        XCTAssertNil(tap.tap(at: 2.02), "Contact bounce isn't a tap.")
+        XCTAssertNil(tap.tap(at: 10))
+        XCTAssertEqual(try XCTUnwrap(tap.tap(at: 10.75)), 80, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(tap.tap(at: 11.5)), 80, accuracy: 0.1)
+        // A new beat takes over at once.
+        XCTAssertEqual(try XCTUnwrap(tap.tap(at: 11.9)), 150, accuracy: 0.1)
+    }
+
+    @MainActor
+    func testTempoReachesPluginsThroughBothInterfaces() throws {
+        let clock = TempoClock()
+        let tempo = TempoModel(userDefaults: makeIsolatedDefaults(), clock: clock)
+        let unit = AVAudioUnitDelay() // Apple's, a version 2 plugin like Helix.
+        clock.connect(to: unit)
+        tempo.setBPM(92.5)
+
+        var info = HostCallbackInfo()
+        var size = UInt32(MemoryLayout<HostCallbackInfo>.size)
+        XCTAssertEqual(
+            AudioUnitGetProperty(unit.audioUnit, kAudioUnitProperty_HostCallbacks, kAudioUnitScope_Global, 0, &info, &size),
+            noErr
+        )
+        var beat = 0.0, heard = 0.0
+        XCTAssertEqual(try XCTUnwrap(info.beatAndTempoProc)(info.hostUserData, &beat, &heard), noErr)
+        XCTAssertEqual(heard, 92.5)
+
+        heard = 0
+        let block = try XCTUnwrap(unit.auAudioUnit.musicalContextBlock)
+        XCTAssertTrue(block(&heard, nil, nil, nil, nil, nil))
+        XCTAssertEqual(heard, 92.5)
+        withExtendedLifetime(clock) {}
+    }
+
     // MARK: - Tuner
 
     /// A plucked string: eight harmonics, slightly stretched, that die away at different rates.

@@ -18,6 +18,7 @@ struct SignalChainSidebar: View {
                     }
                     banners
                     chain
+                    TempoSection(tempo: manager.tempoModel)
                     bufferSection
                 }
                 .frame(width: Self.width - 32)

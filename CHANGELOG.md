@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Tempo and Tap Tempo**: Pluck gives Helix and the aux plugin a host tempo, set by tapping or stepping it in the sidebar, tapping it in the title bar, or from a pedal mapped to Tap Tempo.
 - **MIDI mapping**: in the MIDI panel's **Mapeo** tab, one button or expression pedal moves any number of targets: Helix and aux plugin parameters (such as Helix's Switch and Knob automation) or CCs, each with its minimum, maximum and Invert. Buttons can alternate by themselves, for controllers that always send the same value.
 - **Tuner** (`⌘T`, title-bar button, or a mapped MIDI pedal): reads the guitar before input gain, recognises which guitar or bass string is played and turns green at its note (standard, Drop D, half step down, bass or chromatic), and mutes the output while it is open.
 - **Appearance**: choose the accent, Helix, aux and background colors, and put your own logo at the bottom of the sidebar.

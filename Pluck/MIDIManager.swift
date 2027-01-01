@@ -314,8 +314,12 @@ final class MIDISink: @unchecked Sendable {
                 }
                 // Active MIDI Learn captures the first valid press/trigger without forwarding to Helix.
                 if let targetAction = learningAction {
-                    if let binding = MIDIControlBinding.fromLearnCandidate(message),
+                    if var binding = MIDIControlBinding.fromLearnCandidate(message),
                        !targetAction.isContinuous || binding.kind == .controlChange {
+                        // Or letting go of a momentary button would count as another tap.
+                        if targetAction == .tapTempo, binding.kind == .controlChange, message.data2 >= 64 {
+                            binding.triggerMode = .toggleHigh
+                        }
                         pendingLearnCapture = (learnGeneration, targetAction, binding)
                         learningAction = nil
                         return MIDISinkDecision(
@@ -585,6 +589,9 @@ public final class MIDIManager: ObservableObject {
 
     /// Invoked on the main actor when an incoming MIDI message triggers a mapped Pluck action.
     public var onPluckAction: (@MainActor (PluckMIDIAction, MIDITriggerIntent) -> Void)? = nil
+
+    /// Receives the time of each mapped tap.
+    var onTapTempo: (@MainActor (TimeInterval) -> Void)? = nil
 
     /// Returns the saved specific device if it is not currently connected, so the picker
     /// can display `<Name> (Disconnected)` without losing the user's preference.
@@ -1214,7 +1221,12 @@ public final class MIDIManager: ObservableObject {
             let matchedAction = PluckMIDIAction(rawTag: raw.matchedActionTag)
 
             if raw.triggerIntent != .none, let action = matchedAction {
-                pendingActions.append((action, raw.triggerIntent))
+                if action == .tapTempo {
+                    // With the time it arrived, which is steadier than when this runs.
+                    onTapTempo?(raw.timestamp)
+                } else {
+                    pendingActions.append((action, raw.triggerIntent))
+                }
             }
 
             let sourceName = resolveSourceName(for: raw)

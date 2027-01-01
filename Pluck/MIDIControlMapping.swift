@@ -11,6 +11,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
     case auxSendLevel
     case auxView
     case tuner
+    case tapTempo
 
     /// Follows the CC value (an expression pedal) instead of being triggered by it.
     public var isContinuous: Bool { self == .auxSendLevel }
@@ -29,6 +30,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxSendLevel: return 7
         case .auxView: return 8
         case .tuner: return 9
+        case .tapTempo: return 10
         }
     }
 
@@ -43,6 +45,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case 7: self = .auxSendLevel
         case 8: self = .auxView
         case 9: self = .tuner
+        case 10: self = .tapTempo
         default: return nil
         }
     }
@@ -58,6 +61,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxSendLevel: return "Aux Send Level"
         case .auxView: return "Show / Hide Aux"
         case .tuner: return "Afinador"
+        case .tapTempo: return "Tap Tempo"
         }
     }
 
@@ -72,6 +76,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxSendLevel: return "Aux Send"
         case .auxView: return "Aux View"
         case .tuner: return "Afinador"
+        case .tapTempo: return "Tap"
         }
     }
 
@@ -95,6 +100,8 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
             return "Shows or hides the aux plugin under Helix (sound is not affected)."
         case .tuner:
             return "Abre o cierra el afinador, y silencia la salida mientras si está activo Silenciar al afinar."
+        case .tapTempo:
+            return "Marca el tempo que siguen Helix y el auxiliar. Písalo varias veces al ritmo."
         }
     }
 }

@@ -165,6 +165,8 @@ struct ContentView: View {
                 case .none:
                     break
                 }
+            case .tapTempo:
+                break // MIDIManager.onTapTempo carries the time of each tap.
             case .tuner:
                 switch intent {
                 case .toggle:
@@ -363,6 +365,7 @@ private struct TitleBarToolbar: ViewModifier {
     }
 
     @ViewBuilder private var trailingItems: some View {
+        TempoButton(tempo: manager.tempoModel)
         midiPill
         cpuMeter
     }

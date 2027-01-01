@@ -69,6 +69,8 @@ jobs:
             testOneButtonSwapsTwoTargetsAndRespectsRange \
             testMappingMovesARealPluginParameter \
             testMappingReadsButtonsSavedByTheVersionBefore \
+            testTapTempoAveragesTapsAndStartsOverAfterAPause \
+            testTempoReachesPluginsThroughBothInterfaces \
             testInterfacePictures; do
             ONLY="$ONLY -only-testing:PluckTests/PluckTests/$t"
           done
