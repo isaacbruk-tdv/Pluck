@@ -158,6 +158,7 @@ struct PluckApp: App {
             }
             CommandGroup(before: .sidebar) {
                 SidebarToggleMenuItem()
+                Button("Appearance…") { AppearancePanelController.shared.show() }
             }
             // Engine shortcuts live here rather than on the sidebar's buttons so they keep
             // working while the sidebar is collapsed.

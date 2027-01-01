@@ -4537,4 +4537,13 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(CoreAudioHelper.createOutputChannelMap(totalChannels: 6, firstChannel: 4), [-1, -1, -1, -1, 0, 1])
         XCTAssertEqual(CoreAudioHelper.createOutputChannelMap(totalChannels: 2, firstChannel: 4), [0, 1])
     }
+
+    func testThemeColorHexRoundTripAndBackgroundLimit() {
+        XCTAssertEqual(ThemeColor(hex: "#5CB0F5")?.hex, "#5CB0F5")
+        XCTAssertNil(ThemeColor(hex: "#12345"))
+        XCTAssertNil(ThemeColor(hex: "nothex"))
+        let white = ThemeColor(red: 1, green: 1, blue: 1)
+        XCTAssertLessThanOrEqual(ThemeSlot.background.adjusted(white).luminance, 0.161)
+        XCTAssertEqual(ThemeSlot.accent.adjusted(white), white)
+    }
 }

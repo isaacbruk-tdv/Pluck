@@ -10,6 +10,7 @@ struct AuxDock: View {
 
     @ObservedObject var model: AuxSendModel
     @ObservedObject var host: AuxEditorHost
+    @ObservedObject var appearance = AppearanceModel.shared
     let availableHeight: CGFloat
 
     @AppStorage(AuxDock.heightKey) private var storedHeight: Double = 300
@@ -46,6 +47,7 @@ struct AuxDock: View {
             }
         }
         .background(PluckTheme.background)
+        .tint(PluckTheme.aux)
     }
 
     private var resizeHandle: some View {
@@ -211,7 +213,8 @@ private struct AuxLevelSlider: View {
                 accessibilityLabel: "Aux \(title)",
                 accessibilityValue: OutputGain.formattedDB(db),
                 onReset: onReset,
-                onCommit: onCommit
+                onCommit: onCommit,
+                trackColor: PluckTheme.aux
             )
             .frame(minWidth: 50, idealWidth: 110, maxWidth: 140)
             Text(OutputGain.formattedDB(db))

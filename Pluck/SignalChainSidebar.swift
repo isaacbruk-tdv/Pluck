@@ -6,6 +6,7 @@ struct SignalChainSidebar: View {
     static let width: CGFloat = 272
 
     @ObservedObject var manager: AudioEngineManager
+    @ObservedObject var appearance = AppearanceModel.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,6 +25,7 @@ struct SignalChainSidebar: View {
             }
             .clipped()
 
+            logoFooter
             Rectangle().fill(PluckTheme.line).frame(height: 1)
             // Far from Start on purpose: a slip here silences the show.
             panicButton
@@ -146,7 +148,8 @@ struct SignalChainSidebar: View {
             ChainStage(
                 title: manager.hasAnySupportedPlugin ? manager.selectedPlugin.shortName : "Helix",
                 systemImage: "slider.horizontal.3",
-                tint: stageTint(isPassing: !manager.isBypassed)
+                tint: manager.isBypassed || !manager.isRunning ? PluckTheme.textMuted : PluckTheme.helix,
+                lineTint: manager.isRunning ? PluckTheme.live : PluckTheme.textMuted
             ) {
                 PluckPillButton(
                     title: manager.isBypassed ? "Bypassed" : "Bypass",
@@ -162,11 +165,6 @@ struct SignalChainSidebar: View {
             AuxStage(model: manager.auxSendModel, isRunning: manager.isRunning)
             OutputStage(manager: manager, gainModel: manager.outputGainModel)
         }
-    }
-
-    private func stageTint(isPassing: Bool) -> Color {
-        guard isPassing else { return PluckTheme.warning }
-        return manager.isRunning ? PluckTheme.live : PluckTheme.textMuted
     }
 
     // MARK: - Buffer and panic
@@ -206,6 +204,25 @@ struct SignalChainSidebar: View {
         }
     }
 
+    private var logoFooter: some View {
+        SidebarLogo(maxHeight: 64)
+            .frame(maxWidth: .infinity)
+            .frame(height: 64)
+            .overlay(alignment: .bottomTrailing) {
+                PluckIconButton(systemImage: "paintpalette", help: "Change the colors and the logo") {
+                    AppearancePanelController.shared.show()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contextMenu {
+                Button("Choose Logo…") { AppearanceModel.shared.chooseLogo() }
+                Button("Use Pluck Logo") { AppearanceModel.shared.removeLogo() }
+                Divider()
+                Button("Appearance…") { AppearancePanelController.shared.show() }
+            }
+    }
+
     private var panicButton: some View {
         Button {
             manager.stopEngine()
@@ -231,6 +248,7 @@ struct SignalChainSidebar: View {
 
 /// Icon tile that marks a stage on the signal line.
 private struct StageTile: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     let systemImage: String
     let tint: Color
 
@@ -303,6 +321,7 @@ private struct ChainStage<Trailing: View, Content: View>: View {
 }
 
 private struct InputStage: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     @ObservedObject var manager: AudioEngineManager
     @ObservedObject var gainModel: InputGainModel
     @State private var channelNames: [String] = []
@@ -387,6 +406,7 @@ private struct InputStage: View {
 /// The aux stage redraws with its routing: in line for Series; on a side branch, with Helix running
 /// straight to the output, for Parallel and Send.
 private struct AuxStage: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     @ObservedObject var model: AuxSendModel
     let isRunning: Bool
 
@@ -394,7 +414,8 @@ private struct AuxStage: View {
 
     private var tint: Color {
         guard model.status == .ready else { return PluckTheme.textMuted.opacity(0.5) }
-        return model.isMuted ? PluckTheme.danger : signalTint
+        if model.isMuted { return PluckTheme.danger }
+        return isRunning ? PluckTheme.aux : PluckTheme.textMuted
     }
 
     private var title: String {
@@ -471,6 +492,7 @@ private struct AuxStage: View {
         .pickerStyle(.segmented)
         .controlSize(.small)
         .labelsHidden()
+        .tint(PluckTheme.aux)
         .help(model.mode.helpText)
         .accessibilityLabel("Aux Routing")
     }
@@ -512,6 +534,7 @@ private struct AuxBranchShape: Shape {
 }
 
 private struct OutputStage: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     @ObservedObject var manager: AudioEngineManager
     @ObservedObject var gainModel: OutputGainModel
     @State private var channelNames: [String] = []
@@ -611,6 +634,7 @@ private struct TrimBadge: View {
 
 /// Level bar that observes the 30 Hz meter model by itself, so nothing else redraws with it.
 private struct ChainMeter: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     @ObservedObject var model: AudioMeterModel
     let isInput: Bool
 

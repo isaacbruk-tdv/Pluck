@@ -37,7 +37,7 @@ struct ContentView: View {
         .frame(minWidth: minWindowWidth, idealWidth: 1580, maxWidth: .infinity, minHeight: editorMinSize.height + AuxDock.barHeight, idealHeight: 760, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: isSidebarCollapsed)
         .preferredColorScheme(.dark)
-        .tint(PluckTheme.live)
+        .modifier(AccentTint())
         .navigationTitle(manager.windowTitle)
         .modifier(TitleBarToolbar(
             isSidebarCollapsed: $isSidebarCollapsed,

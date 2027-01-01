@@ -1,22 +1,31 @@
 import SwiftUI
 
-/// Colours shared by Pluck's own controls. Near-black, to sit next to the Helix editor, with one
-/// accent (mint) that always means "signal is passing"; red means muted or clipped.
+/// Colours shared by Pluck's own controls. The user picks the accent, Helix, aux and background in
+/// Appearance; red always means muted or clipped. Views that use them observe `AppearanceModel`.
 enum PluckTheme {
-    static let background = Color(red: 0.055, green: 0.059, blue: 0.063)
-    static let raised = Color(red: 0.102, green: 0.110, blue: 0.118)
-    static let control = Color(red: 0.153, green: 0.165, blue: 0.176)
     static let line = Color.white.opacity(0.10)
-    static let live = Color(red: 0.42, green: 0.86, blue: 0.71)
-    static let onLive = Color(red: 0.02, green: 0.16, blue: 0.12)
     static let warning = Color(red: 0.96, green: 0.69, blue: 0.29)
     static let danger = Color(red: 0.95, green: 0.36, blue: 0.34)
     static let text = Color.white.opacity(0.92)
     static let textMuted = Color.white.opacity(0.58)
+
+    @MainActor private static func chosen(_ slot: ThemeSlot) -> ThemeColor { AppearanceModel.shared.color(slot) }
+
+    @MainActor static var background: Color { chosen(.background).color }
+    @MainActor static var raised: Color { chosen(.background).lightened(by: 0.05).color }
+    @MainActor static var control: Color { chosen(.background).lightened(by: 0.105).color }
+    @MainActor static var live: Color { chosen(.accent).color }
+    @MainActor static var helix: Color { chosen(.helix).color }
+    @MainActor static var aux: Color { chosen(.aux).color }
+    /// Text on top of the accent: dark on light colours, white on dark ones.
+    @MainActor static var onLive: Color {
+        chosen(.accent).luminance > 0.4 ? Color.black.opacity(0.85) : Color.white
+    }
 }
 
 /// Small pill that lights up when its state is on.
 struct PluckPillButton: View {
+    @ObservedObject var appearance = AppearanceModel.shared
     let title: String
     let isOn: Bool
     var onColor: Color = PluckTheme.danger

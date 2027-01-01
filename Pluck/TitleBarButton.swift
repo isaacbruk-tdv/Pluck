@@ -716,6 +716,8 @@ struct ResettableGainSlider: NSViewRepresentable {
     let accessibilityValue: String
     let onReset: () -> Void
     let onCommit: () -> Void
+    /// The accent when `nil`.
+    var trackColor: Color? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -725,7 +727,7 @@ struct ResettableGainSlider: NSViewRepresentable {
         let slider = ResettableNSSlider(value: value, minValue: 0.0, maxValue: 1.0, target: context.coordinator, action: #selector(Coordinator.valueChanged(_:)))
         slider.isContinuous = true
         slider.controlSize = .regular
-        slider.trackFillColor = NSColor(PluckTheme.live)
+        slider.trackFillColor = NSColor(trackColor ?? PluckTheme.live)
         slider.onReset = {
             context.coordinator.parent.onReset()
         }
@@ -739,6 +741,7 @@ struct ResettableGainSlider: NSViewRepresentable {
         slider.onReset = {
             context.coordinator.parent.onReset()
         }
+        slider.trackFillColor = NSColor(trackColor ?? PluckTheme.live)
         if abs(slider.doubleValue - value) > 1e-6 {
             slider.doubleValue = value
         }
