@@ -4,6 +4,7 @@ import AVFoundation
 import AudioToolbox
 import CoreAudio
 import CoreMIDI
+import SwiftUI
 @testable import Pluck
 
 // MARK: - Test Mocks

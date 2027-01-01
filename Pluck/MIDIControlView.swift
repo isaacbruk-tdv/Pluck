@@ -291,6 +291,7 @@ struct MIDIPanelView: View {
                         gainModel: manager.outputGainModel,
                         auxModel: manager.auxSendModel,
                         auxEditorHost: manager.auxEditorHost,
+                        tunerModel: manager.tunerModel,
                         fullScreenController: fullScreenController
                     )
                 case .monitor:
@@ -319,6 +320,7 @@ private struct MIDIPluckControlTab: View {
     @ObservedObject var gainModel: OutputGainModel
     @ObservedObject var auxModel: AuxSendModel
     @ObservedObject var auxEditorHost: AuxEditorHost
+    @ObservedObject var tunerModel: TunerModel
     let fullScreenController: LaunchFullScreenController?
 
     var body: some View {
@@ -379,7 +381,7 @@ private struct MIDIPluckControlTab: View {
         case .auxView:
             return auxEditorHost.isExpanded ? .accentColor : Color.secondary.opacity(0.35)
         case .tuner:
-            return manager.tunerModel.isOpen ? .accentColor : Color.secondary.opacity(0.35)
+            return tunerModel.isOpen ? .accentColor : Color.secondary.opacity(0.35)
         }
     }
 
