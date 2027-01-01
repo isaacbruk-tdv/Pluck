@@ -12,7 +12,6 @@ struct ContentView: View {
 
     @ObservedObject var manager: AudioEngineManager
     var fullScreenController: LaunchFullScreenController? = nil
-    var donationPromptController: DonationPromptController? = nil
     var midiPanelController: MIDIPanelController? = nil
 
     /// Whether the sidebar is hidden, giving the plugin editor the window's full width.
@@ -44,12 +43,7 @@ struct ContentView: View {
             manager: manager,
             midiPanelController: midiPanelController
         ))
-        .background(
-            ZStack {
-                fullScreenAccessor
-                donationPromptAccessor
-            }
-        )
+        .background(fullScreenAccessor)
         .onAppear {
             wirePluckMIDIActions()
             manager.activate()
@@ -180,16 +174,6 @@ struct ContentView: View {
         if let fullScreenController {
             WindowObserverAccessor(onWindowAttached: { window in
                 fullScreenController.attachIfNeeded(to: window)
-            })
-            .frame(width: 0, height: 0)
-        }
-    }
-
-    @ViewBuilder
-    private var donationPromptAccessor: some View {
-        if let donationPromptController {
-            WindowObserverAccessor(onWindowAttached: { window in
-                donationPromptController.attachIfNeeded(to: window)
             })
             .frame(width: 0, height: 0)
         }

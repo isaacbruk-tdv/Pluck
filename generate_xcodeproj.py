@@ -32,7 +32,6 @@ pbxproj_content = """// !$*UTF8*$!
 		00000042 /* InputGain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000043 /* InputGain.swift */; };
 		00000033 /* InputChannelSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000034 /* InputChannelSelect.swift */; };
 		00000035 /* StartupSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000036 /* StartupSettings.swift */; };
-		00000037 /* DonationPromptController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000038 /* DonationPromptController.swift */; };
 		000000f0 /* AuxSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f1 /* AuxSend.swift */; };
 		000000f2 /* AuxEditorHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f3 /* AuxEditorHost.swift */; };
 		000000f4 /* AuxDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f5 /* AuxDock.swift */; };
@@ -80,7 +79,6 @@ pbxproj_content = """// !$*UTF8*$!
 		00000043 /* InputGain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputGain.swift; sourceTree = "<group>"; };
 		00000034 /* InputChannelSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputChannelSelect.swift; sourceTree = "<group>"; };
 		00000036 /* StartupSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupSettings.swift; sourceTree = "<group>"; };
-		00000038 /* DonationPromptController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DonationPromptController.swift; sourceTree = "<group>"; };
 		000000f1 /* AuxSend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxSend.swift; sourceTree = "<group>"; };
 		000000f3 /* AuxEditorHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxEditorHost.swift; sourceTree = "<group>"; };
 		000000f5 /* AuxDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxDock.swift; sourceTree = "<group>"; };
@@ -163,7 +161,6 @@ pbxproj_content = """// !$*UTF8*$!
 				00000043 /* InputGain.swift */,
 				00000034 /* InputChannelSelect.swift */,
 				00000036 /* StartupSettings.swift */,
-				00000038 /* DonationPromptController.swift */,
 				000000f1 /* AuxSend.swift */,
 				000000f3 /* AuxEditorHost.swift */,
 				000000f5 /* AuxDock.swift */,
@@ -296,7 +293,6 @@ pbxproj_content = """// !$*UTF8*$!
 				00000042 /* InputGain.swift in Sources */,
 				00000033 /* InputChannelSelect.swift in Sources */,
 				00000035 /* StartupSettings.swift in Sources */,
-				00000037 /* DonationPromptController.swift in Sources */,
 				000000f0 /* AuxSend.swift in Sources */,
 				000000f2 /* AuxEditorHost.swift in Sources */,
 				000000f4 /* AuxDock.swift in Sources */,

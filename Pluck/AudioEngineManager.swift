@@ -1957,13 +1957,11 @@ public final class AudioEngineManager: ObservableObject {
             let previousSavedPlugin = userDefaults.object(forKey: Keys.selectedPlugin)
             let previousSuppressAutoStart = userDefaults.object(forKey: StartupPreferenceKeys.suppressAutoStartOnNextLaunch)
             let previousStoppedFromLive = userDefaults.object(forKey: StartupPreferenceKeys.stoppedFromLiveOnPluginSwitch)
-            let previousSkipDonation = userDefaults.object(forKey: DonationPromptKeys.skipLaunchCountOnNextLaunch)
 
             selectedPlugin = plugin
             userDefaults.set(plugin.rawValue, forKey: Keys.selectedPlugin)
             userDefaults.set(true, forKey: StartupPreferenceKeys.suppressAutoStartOnNextLaunch)
             userDefaults.set(wasRunningOrStarting, forKey: StartupPreferenceKeys.stoppedFromLiveOnPluginSwitch)
-            DonationPromptController.markInternalRelaunch(in: userDefaults)
             logger.info("Relaunching to switch from \(loaded.displayName, privacy: .public) to \(plugin.displayName, privacy: .public)")
 
             if !relaunch() {
@@ -1973,7 +1971,6 @@ public final class AudioEngineManager: ObservableObject {
                 userDefaults.set(previousSavedPlugin, forKey: Keys.selectedPlugin)
                 userDefaults.set(previousSuppressAutoStart, forKey: StartupPreferenceKeys.suppressAutoStartOnNextLaunch)
                 userDefaults.set(previousStoppedFromLive, forKey: StartupPreferenceKeys.stoppedFromLiveOnPluginSwitch)
-                userDefaults.set(previousSkipDonation, forKey: DonationPromptKeys.skipLaunchCountOnNextLaunch)
                 engineState = .error("Could not relaunch Pluck to switch to \(plugin.displayName).")
             }
             return

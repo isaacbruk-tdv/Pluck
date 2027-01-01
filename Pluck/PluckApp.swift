@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let manager: AudioEngineManager?
     let updateController: UpdateController?
     let fullScreenController: LaunchFullScreenController?
-    let donationPromptController: DonationPromptController?
     let midiPanelController: MIDIPanelController?
 
     private static var isTesting: Bool {
@@ -23,11 +22,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.manager = manager
         self.updateController = Self.isTesting ? nil : UpdateController(audioManager: manager)
         self.fullScreenController = fullScreenController
-        self.donationPromptController = Self.isTesting ? nil : DonationPromptController(
-            isFullScreenTransitionInFlight: { [weak fullScreenController] in
-                fullScreenController?.isFullScreenTransitionOrPending ?? false
-            }
-        )
         self.midiPanelController = midiPanelController
         super.init()
         if let manager {
@@ -60,7 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        donationPromptController?.recordAppLaunch()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -68,7 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        donationPromptController?.cancelPendingPresentation()
         midiPanelController?.close()
         manager?.stopEngineSynchronouslyForTermination()
     }
@@ -128,7 +120,6 @@ struct PluckApp: App {
                 ContentView(
                     manager: manager,
                     fullScreenController: appDelegate.fullScreenController,
-                    donationPromptController: appDelegate.donationPromptController,
                     midiPanelController: appDelegate.midiPanelController
                 )
             } else {
@@ -141,13 +132,6 @@ struct PluckApp: App {
             CommandGroup(after: .appInfo) {
                 if let updateController = appDelegate.updateController {
                     CheckForUpdatesButton(updateController: updateController)
-                }
-                Button("Donate…") {
-                    if let controller = appDelegate.donationPromptController {
-                        controller.openDonationPage()
-                    } else {
-                        NSWorkspace.shared.open(DonationSupport.donateURL)
-                    }
                 }
             }
             CommandGroup(replacing: .newItem) {}

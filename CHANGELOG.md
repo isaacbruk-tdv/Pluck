@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Input channels** show the driver's names (such as “6 · UR22C Input 2”), with a warning on channels that return the Mac's own playback.
 - **Sidebar** laid out in signal order (Input, Helix, Aux, Output) with a mute on each stage and the aux drawn in line or as a side branch to match its routing, and Panic moved to the bottom, away from Start.
 
+### Removed
+- The **Donate…** menu item and the one-time donation prompt.
+
 ## [1.3] - 2026-12-28
 
 ### Added
