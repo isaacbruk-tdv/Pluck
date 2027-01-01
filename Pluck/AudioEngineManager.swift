@@ -368,22 +368,24 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
 
         if preferDirectMode {
             do {
-                try configureDirectMode(
-                    audioUnit: au,
-                    inputDeviceID: inputDeviceID,
-                    inputChannel: inputChannel,
-                    targetOutputDeviceID: targetOutputDeviceID,
-                    targetSampleRate: targetSampleRate,
-                    totalOutputChannels: totalOutputChannels,
-                    subDeviceChannelCounts: subDeviceChannelCounts,
-                    bufferSize: bufferSize,
-                    ringBuffer: ringBuffer,
-                    dspLoadMetrics: dspLoadMetrics,
-                    inputGainDB: inputGainDB,
-                    inputMuted: inputMuted,
-                    outputGainDB: outputGainDB,
-                    shouldStart: shouldStart
-                )
+                try retryingWhileHardwareStops(audioUnit: au) {
+                    try configureDirectMode(
+                        audioUnit: au,
+                        inputDeviceID: inputDeviceID,
+                        inputChannel: inputChannel,
+                        targetOutputDeviceID: targetOutputDeviceID,
+                        targetSampleRate: targetSampleRate,
+                        totalOutputChannels: totalOutputChannels,
+                        subDeviceChannelCounts: subDeviceChannelCounts,
+                        bufferSize: bufferSize,
+                        ringBuffer: ringBuffer,
+                        dspLoadMetrics: dspLoadMetrics,
+                        inputGainDB: inputGainDB,
+                        inputMuted: inputMuted,
+                        outputGainDB: outputGainDB,
+                        shouldStart: shouldStart
+                    )
+                }
                 return .direct
             } catch {
                 logger.warning("Direct duplex mode failed (\(error.localizedDescription, privacy: .public)); falling back to ring buffer.")
@@ -430,6 +432,27 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
             shouldStart: shouldStart
         )
         return .buffered(fallbackReason: nil)
+    }
+
+    /// Runs `start`, trying again when the device reports it isn't running. Interfaces can answer
+    /// that for a moment after the previous engine stopped, such as on a channel change.
+    private func retryingWhileHardwareStops(audioUnit au: AVAudioUnit, _ start: () throws -> Void) throws {
+        let maxAttempts = 4
+        for attempt in 1...maxAttempts {
+            do {
+                try start()
+                return
+            } catch {
+                let isTransient = (error as NSError).code == Int(kAudioHardwareNotRunningError)
+                guard isTransient, attempt < maxAttempts else { throw error }
+                logger.warning("Audio device not running yet; retrying direct mode (\(attempt)).")
+                if let attachedEngine = au.engine {
+                    attachedEngine.detach(au)
+                }
+                stopAll()
+                Thread.sleep(forTimeInterval: 0.15 * Double(attempt))
+            }
+        }
     }
 
     private func configureDirectMode(
