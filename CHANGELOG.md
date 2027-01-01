@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Direct mode** also works with an interface's second and later inputs, instead of falling back to the buffered path.
 
 ### Changed
-- **Sidebar** laid out in signal order (Input, Helix, Aux, Output) with a mute on each stage, and Panic moved to the bottom, away from Start.
+- **Sidebar** laid out in signal order (Input, Helix, Aux, Output) with a mute on each stage and the aux drawn in line or as a side branch to match its routing, and Panic moved to the bottom, away from Start.
 
 ## [1.3] - 2026-12-28
 

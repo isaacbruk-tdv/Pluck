@@ -223,11 +223,27 @@ struct SignalChainSidebar: View {
 
 // MARK: - Stages
 
+/// Icon tile that marks a stage on the signal line.
+private struct StageTile: View {
+    let systemImage: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(tint)
+            .frame(width: 26, height: 26)
+            .background(RoundedRectangle(cornerRadius: 6).fill(PluckTheme.raised))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.55), lineWidth: 1))
+    }
+}
+
 /// One block of the chain: an icon tile on the signal line, a title, a control and its settings.
 private struct ChainStage<Trailing: View, Content: View>: View {
     let title: String
     let systemImage: String
     let tint: Color
+    let lineTint: Color
     let isLast: Bool
     let trailing: Trailing
     let content: Content
@@ -236,6 +252,7 @@ private struct ChainStage<Trailing: View, Content: View>: View {
         title: String,
         systemImage: String,
         tint: Color,
+        lineTint: Color? = nil,
         isLast: Bool = false,
         @ViewBuilder trailing: () -> Trailing,
         @ViewBuilder content: () -> Content
@@ -243,6 +260,7 @@ private struct ChainStage<Trailing: View, Content: View>: View {
         self.title = title
         self.systemImage = systemImage
         self.tint = tint
+        self.lineTint = lineTint ?? tint
         self.isLast = isLast
         self.trailing = trailing()
         self.content = content()
@@ -250,12 +268,7 @@ private struct ChainStage<Trailing: View, Content: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(tint)
-                .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 6).fill(PluckTheme.raised))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.55), lineWidth: 1))
+            StageTile(systemImage: systemImage, tint: tint)
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -274,7 +287,7 @@ private struct ChainStage<Trailing: View, Content: View>: View {
         .background(alignment: .leading) {
             if !isLast {
                 Rectangle()
-                    .fill(tint.opacity(0.45))
+                    .fill(lineTint.opacity(0.45))
                     .frame(width: 1.5)
                     .padding(.leading, 12.25)
                     .padding(.top, 26)
@@ -334,34 +347,130 @@ private struct InputStage: View {
     }
 }
 
+/// The aux stage redraws with its routing: in line for Series; on a side branch, with Helix running
+/// straight to the output, for Parallel and Send.
 private struct AuxStage: View {
     @ObservedObject var model: AuxSendModel
     let isRunning: Bool
 
+    private var signalTint: Color { isRunning ? PluckTheme.live : PluckTheme.textMuted }
+
     private var tint: Color {
         guard model.status == .ready else { return PluckTheme.textMuted.opacity(0.5) }
-        if model.isMuted { return PluckTheme.danger }
-        return isRunning ? PluckTheme.live : PluckTheme.textMuted
+        return model.isMuted ? PluckTheme.danger : signalTint
+    }
+
+    private var title: String {
+        model.status == .ready ? (model.selectedPlugin?.name ?? "Aux") : "Aux"
     }
 
     var body: some View {
-        ChainStage(
-            title: model.status == .ready ? (model.selectedPlugin?.name ?? "Aux") : "Aux",
-            systemImage: "arrow.triangle.branch",
-            tint: tint
-        ) {
-            if model.status == .ready {
-                PluckPillButton(title: "Mute", isOn: model.isMuted, help: "Stop feeding the aux; its tail rings out") {
-                    model.toggleMute()
+        if model.status == .ready && model.mode != .series {
+            branched
+        } else {
+            // Helix still reaches the output when the aux is empty or muted, so the line stays lit.
+            ChainStage(title: title, systemImage: "arrow.triangle.branch", tint: tint, lineTint: signalTint) {
+                trailing
+            } content: {
+                if model.status == .ready {
+                    routingPicker
                 }
-            } else {
-                Text("Empty")
+            }
+        }
+    }
+
+    private var branched: some View {
+        HStack(alignment: .top, spacing: 10) {
+            StageTile(systemImage: "arrow.triangle.branch", tint: tint)
+                .padding(.leading, AuxBranchShape.indent)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(PluckTheme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    trailing
+                }
+                .frame(height: 26)
+                routingPicker
+                Text(model.mode == .send ? "Send \(OutputGain.formattedDB(model.sendDB))" : "Full signal")
                     .font(.system(size: 11))
                     .foregroundColor(PluckTheme.textMuted)
             }
-        } content: {
-            EmptyView()
+            .padding(.bottom, 24)
         }
+        .background(
+            ZStack {
+                AuxBranchShape(part: .direct)
+                    .stroke(signalTint.opacity(0.45), lineWidth: 1.5)
+                AuxBranchShape(part: .branch)
+                    .stroke(
+                        tint.opacity(0.6),
+                        style: StrokeStyle(lineWidth: 1.5, dash: model.mode == .send ? [4, 3] : [])
+                    )
+            }
+        )
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if model.status == .ready {
+            PluckPillButton(title: "Mute", isOn: model.isMuted, help: "Take the plugin out; its tail rings out") {
+                model.toggleMute()
+            }
+        } else {
+            Text("Empty")
+                .font(.system(size: 11))
+                .foregroundColor(PluckTheme.textMuted)
+        }
+    }
+
+    private var routingPicker: some View {
+        Picker("", selection: Binding(get: { model.mode }, set: { model.setMode($0) })) {
+            ForEach(AuxMode.allCases) { mode in
+                Text(mode.displayName).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .labelsHidden()
+        .help(model.mode.helpText)
+        .accessibilityLabel("Aux Routing")
+    }
+}
+
+/// Lines beside a branched aux: Helix straight down to the output, and the path that leaves it,
+/// goes through the aux tile and joins again below.
+private struct AuxBranchShape: Shape {
+    enum Part: Sendable { case direct, branch }
+
+    static let indent: CGFloat = 30
+    private static let lineX: CGFloat = 13
+    private static let tileSize: CGFloat = 26
+
+    let part: Part
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let x = rect.minX + Self.lineX
+        switch part {
+        case .direct:
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+        case .branch:
+            let tileLeft = rect.minX + Self.indent
+            let tileCentre = tileLeft + Self.tileSize / 2
+            let tileMiddle = rect.minY + Self.tileSize / 2
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addQuadCurve(to: CGPoint(x: tileLeft, y: tileMiddle), control: CGPoint(x: x, y: tileMiddle))
+            path.move(to: CGPoint(x: tileCentre, y: rect.minY + Self.tileSize))
+            path.addLine(to: CGPoint(x: tileCentre, y: rect.maxY - 22))
+            path.addQuadCurve(
+                to: CGPoint(x: x, y: rect.maxY - 4),
+                control: CGPoint(x: tileCentre, y: rect.maxY - 4)
+            )
+        }
+        return path
     }
 }
 
