@@ -12,7 +12,7 @@ struct TitleBarMIDIPill: View {
     @State private var isHovering = false
 
     private var pillLabel: String {
-        if midiManager.learningAction != nil || midiManager.isLearningLatch {
+        if midiManager.learningAction != nil || midiManager.isLearningRoute {
             return "MIDI · Learning…"
         }
         if midiManager.selection == .off {
@@ -252,14 +252,14 @@ struct MIDIPanelView: View {
             HStack(spacing: 8) {
                 Picker("", selection: $selectedTab) {
                     Text("Pluck Control").tag(MIDIPanelTab.control)
-                    Text("Botones").tag(MIDIPanelTab.buttons)
+                    Text("Mapeo").tag(MIDIPanelTab.mapping)
                     Text("Monitor").tag(MIDIPanelTab.monitor)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(width: 290)
 
-                if midiManager.learningAction != nil || midiManager.isLearningLatch {
+                if midiManager.learningAction != nil || midiManager.isLearningRoute {
                     Text("Listening… (Esc to cancel)")
                         .font(.caption.weight(.medium))
                         .foregroundColor(.accentColor)
@@ -295,8 +295,8 @@ struct MIDIPanelView: View {
                         tunerModel: manager.tunerModel,
                         fullScreenController: fullScreenController
                     )
-                case .buttons:
-                    MIDILatchTab(midiManager: midiManager)
+                case .mapping:
+                    MIDIMappingTab(midiManager: midiManager, auxModel: manager.auxSendModel)
                 case .monitor:
                     MIDIMonitorTab(
                         midiManager: midiManager,
@@ -310,7 +310,7 @@ struct MIDIPanelView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 14)
         }
-        .frame(width: 560)
+        .frame(width: selectedTab == .mapping ? 690 : 560)
         .fixedSize(horizontal: true, vertical: true)
     }
 }
@@ -482,79 +482,193 @@ private struct MIDIPluckControlTab: View {
     }
 }
 
-/// Buttons that Pluck turns into on/off before they reach Helix.
-private struct MIDILatchTab: View {
+/// Manual mapping, as in a DAW: one button or pedal to any number of targets, each with its range.
+private struct MIDIMappingTab: View {
     @ObservedObject var midiManager: MIDIManager
+    @ObservedObject var auxModel: AuxSendModel
+    @State private var couldNotSend = false
+
+    private var auxName: String { auxModel.selectedPlugin?.name ?? "Aux" }
+
+    /// Rows that fit before the list scrolls.
+    private var rowCount: Int { midiManager.routes.reduce(0) { $0 + $1.targets.count + 1 } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Para botones que siempre mandan lo mismo o que solo prenden mientras los pisas. Cada pisada le manda a Helix 127 y 0, alternados.")
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if midiManager.routes.isEmpty {
+                Text("Agrega un botón o pedal y elige qué mueve. Un botón puede mover varias cosas a la vez; con Invertir, una prende mientras la otra se apaga.")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if rowCount > 10 {
+                ScrollView { list }.frame(height: 420)
+            } else {
+                list
+            }
 
-            if let notice = midiManager.learnReassignedNotice {
+            if let notice = midiManager.learnReassignedNotice ?? (couldNotSend ? "Inicia el audio para enviar." : nil) {
                 Text(notice)
                     .font(.system(size: 12))
                     .foregroundColor(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if !midiManager.latches.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(midiManager.latches.enumerated()), id: \.element.id) { index, latch in
-                        row(latch)
-                        if index < midiManager.latches.count - 1 { Divider() }
-                    }
-                }
-                .background(Color(NSColor.controlBackgroundColor).opacity(0.55))
-                .cornerRadius(8)
-            }
-
-            Button(midiManager.isLearningLatch ? "Pisa el botón… (clic para cancelar)" : "Agregar botón") {
-                if midiManager.isLearningLatch {
+            Button(midiManager.isLearningRoute ? "Pisa el botón… (clic para cancelar)" : "Agregar botón o pedal") {
+                if midiManager.isLearningRoute {
                     midiManager.cancelLearn()
                 } else {
-                    midiManager.beginLatchLearn()
+                    midiManager.beginRouteLearn()
                 }
             }
             .disabled(midiManager.selection == .off)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { midiManager.refreshParameters() }
     }
 
-    private func row(_ latch: MIDILatch) -> some View {
-        HStack(spacing: 10) {
-            Text(latch.source.displayLabel)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-            Image(systemName: "arrow.right")
+    private var list: some View {
+        VStack(spacing: 10) {
+            ForEach(midiManager.routes) { route in
+                card(route)
+            }
+        }
+    }
+
+    private func card(_ route: MIDIRoute) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text(route.source.displayLabel)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                Picker("", selection: Binding(
+                    get: { route.mode },
+                    set: { midiManager.setRouteMode($0, for: route.id) }
+                )) {
+                    ForEach(MIDIRouteMode.modes(for: route.source.kind)) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel("Cómo responde")
+                Spacer()
+                Button("Agregar destino") { midiManager.addTarget(to: route.id) }
+                removeButton("Quitar \(route.source.displayLabel)") { midiManager.removeRoute(route.id) }
+            }
+            ForEach(route.targets) { target in
+                MIDITargetRow(
+                    target: target,
+                    parameters: midiManager.pluginParameters,
+                    auxName: auxName,
+                    onChange: { midiManager.updateTarget($0, in: route.id) },
+                    onSend: { couldNotSend = !midiManager.sendTarget(target, of: route) }
+                ) {
+                    removeButton("Quitar destino") { midiManager.removeTarget(target.id, from: route.id) }
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(NSColor.controlBackgroundColor).opacity(0.55)))
+    }
+
+    private func removeButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(.secondary)
-            Stepper(
-                "CC \(latch.outputCC)  ·  prende y apaga",
-                value: Binding(
-                    get: { Int(latch.outputCC) },
-                    set: { midiManager.setLatchOutput($0, for: latch.id) }
-                ),
-                in: 0...127
-            )
-            .font(.system(size: 12))
-            Spacer()
-            Button {
-                midiManager.removeLatch(latch.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Quitar este botón")
-            .accessibilityLabel("Quitar \(latch.source.displayLabel)")
+                .frame(width: 20, height: 22)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10)
-        .frame(height: 38)
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// One destination with its minimum, maximum and Invert.
+private struct MIDITargetRow<Remove: View>: View {
+    let target: MIDIRouteTarget
+    let parameters: [PluginParameter]
+    let auxName: String
+    let onChange: (MIDIRouteTarget) -> Void
+    let onSend: () -> Void
+    @ViewBuilder let remove: Remove
+
+    private var title: String {
+        switch target.destination {
+        case .controlChange(let controller): return "CC \(controller)"
+        case .parameter(let plugin, let address, let name):
+            let current = parameters.first { $0.plugin == plugin && $0.address == address }?.name ?? name
+            return "\(plugin == .helix ? "Helix" : auxName): \(current)"
+        }
+    }
+
+    private func change(_ edit: (inout MIDIRouteTarget) -> Void) {
+        var changed = target
+        edit(&changed)
+        onChange(changed)
+    }
+
+    @ViewBuilder private func parameterMenu(_ plugin: HostedPlugin, title: String) -> some View {
+        let options = parameters.filter { $0.plugin == plugin }
+        if !options.isEmpty {
+            Menu(title) {
+                ForEach(options) { option in
+                    Button(option.name) {
+                        change { $0.destination = .parameter(plugin, address: option.address, name: option.name) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func percent(_ label: String, _ path: WritableKeyPath<MIDIRouteTarget, Double>) -> some View {
+        Stepper(
+            value: Binding(
+                get: { Int((target[keyPath: path] * 100).rounded()) },
+                set: { value in change { $0[keyPath: path] = Double(min(max(value, 0), 100)) / 100 } }
+            ),
+            in: 0...100,
+            step: 5
+        ) {
+            Text("\(label) \(Int((target[keyPath: path] * 100).rounded()))%")
+                .font(.system(size: 12).monospacedDigit())
+                .frame(width: 66, alignment: .trailing)
+        }
+        .fixedSize()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Menu {
+                parameterMenu(.helix, title: "Helix")
+                parameterMenu(.aux, title: auxName)
+                Menu("MIDI CC") {
+                    ForEach(0..<128, id: \.self) { controller in
+                        Button("CC \(controller)") { change { $0.destination = .controlChange(UInt8(controller)) } }
+                    }
+                }
+            } label: {
+                Text(title).lineLimit(1)
+            }
+            .frame(width: 190)
+            .accessibilityLabel("Destino")
+
+            percent("Mín", \.minimum)
+            percent("Máx", \.maximum)
+
+            Toggle("Invertir", isOn: Binding(
+                get: { target.isInverted },
+                set: { value in change { $0.isInverted = value } }
+            ))
+            .toggleStyle(.checkbox)
+            .font(.system(size: 12))
+
+            Spacer(minLength: 0)
+            Button("Enviar", action: onSend)
+                .help("Manda solo este destino, para que Helix lo aprenda o para probarlo")
+            remove
+        }
     }
 }
 

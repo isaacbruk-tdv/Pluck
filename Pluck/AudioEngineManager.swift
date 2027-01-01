@@ -1533,7 +1533,9 @@ public final class AudioEngineManager: ObservableObject {
     let tunerModel: TunerModel
 
     @Published public private(set) var engineState: EngineState = .idle
-    @Published public private(set) var activeUnit: AVAudioUnit? = nil
+    @Published public private(set) var activeUnit: AVAudioUnit? = nil {
+        didSet { midiManager.setParameterTree(activeUnit?.auAudioUnit.parameterTree, for: .helix) }
+    }
     @Published public private(set) var availablePlugins: [SupportedPlugin] = []
     @Published public private(set) var selectedPlugin: SupportedPlugin = .helixNative
     @Published public private(set) var loadedPlugin: SupportedPlugin? = nil
@@ -1837,6 +1839,7 @@ public final class AudioEngineManager: ObservableObject {
             guard let self = self else { return }
             // The editor goes first, so its view never outlives the plugin.
             self.auxEditorHost.setUnit(unit)
+            self.midiManager.setParameterTree(unit?.auAudioUnit.parameterTree, for: .aux)
             self.worker.setAux(unit: UncheckedSendable(value: unit), control: self.auxSendModel.control)
             self.scheduleReconfigurationIfNeeded()
         }

@@ -4263,14 +4263,14 @@ final class PluckTests: XCTestCase {
         var messages: [[UInt8]] = []
     }
 
-    func testLatchedButtonAlternatesForEveryKindOfFixedButton() {
-        func sent(_ latch: MIDILatch, _ messages: [MIDIMessage]) -> [[UInt8]] {
+    func testMappedButtonAlternatesForEveryKindOfFixedButton() {
+        func sent(_ route: MIDIRoute, _ messages: [MIDIMessage]) -> [[UInt8]] {
             let sink = MIDISink()
             let log = SentMIDI()
             sink.setEngineActive(scheduleBlock: { _, _, length, bytes in
                 log.messages.append(Array(UnsafeBufferPointer(start: bytes, count: length)))
             })
-            sink.setLatches([latch])
+            sink.setRoutes([route])
             for message in messages {
                 _ = sink.process(message, origin: .hardware)
                 Thread.sleep(forTimeInterval: 0.05)
@@ -4281,24 +4281,24 @@ final class PluckTests: XCTestCase {
         let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)
         let alternating: [[UInt8]] = [[0xB0, 20, 127], [0xB0, 20, 0], [0xB0, 20, 127]]
 
-        XCTAssertEqual(sent(MIDILatch(source: source), [cc(127), cc(127), cc(127)]), alternating)
-        XCTAssertEqual(sent(MIDILatch(source: source), [cc(127), cc(0), cc(127), cc(0), cc(127), cc(0)]), alternating)
-        XCTAssertEqual(sent(MIDILatch(source: source, pressesWithZero: true), [cc(0), cc(0), cc(0)]), alternating)
+        XCTAssertEqual(sent(MIDIRoute(source: source), [cc(127), cc(127), cc(127)]), alternating)
+        XCTAssertEqual(sent(MIDIRoute(source: source), [cc(127), cc(0), cc(127), cc(0), cc(127), cc(0)]), alternating)
+        XCTAssertEqual(sent(MIDIRoute(source: source, pressesWithZero: true), [cc(0), cc(0), cc(0)]), alternating)
 
         let note = MIDIControlBinding(channel: 1, kind: .note, number: 60)
         let on = MIDIMessage(status: 0x90, data1: 60, data2: 100, byteCount: 3)
         let off = MIDIMessage(status: 0x80, data1: 60, data2: 0, byteCount: 3)
-        XCTAssertEqual(sent(MIDILatch(source: note, outputCC: 20), [on, off, on, off, on]), alternating)
+        XCTAssertEqual(sent(MIDIRoute(source: note, targets: [MIDIRouteTarget(destination: .controlChange(20))]), [on, off, on, off, on]), alternating)
         // Other messages pass untouched.
         XCTAssertEqual(
-            sent(MIDILatch(source: source), [.controlChange(channel: 1, controller: 11, value: 64)]), [[0xB0, 11, 64]]
+            sent(MIDIRoute(source: source), [.controlChange(channel: 1, controller: 11, value: 64)]), [[0xB0, 11, 64]]
         )
     }
 
-    func testLatchIgnoresBounceAndPressesWhileStopped() {
+    func testMappingIgnoresBounceAndPressesWhileStopped() {
         let sink = MIDISink()
         let log = SentMIDI()
-        sink.setLatches([MIDILatch(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20))])
+        sink.setRoutes([MIDIRoute(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20))])
         let press = MIDIMessage.controlChange(channel: 1, controller: 20, value: 127)
         XCTAssertEqual(sink.process(press, origin: .hardware).delivery, .engineStopped)
         Thread.sleep(forTimeInterval: 0.05)
@@ -4311,16 +4311,80 @@ final class PluckTests: XCTestCase {
     }
 
     @MainActor
-    func testLatchTakesItsButtonFromPluckActionsAndIsSaved() {
+    func testMappingTakesItsButtonFromPluckActionsAndIsSaved() {
         let defaults = makeIsolatedDefaults()
         let midi = MIDIManager(hardware: MockMIDIHardware(), userDefaults: defaults)
         let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 102)
         XCTAssertNotNil(midi.controlMappings[.mute])
-        midi.addLatch(MIDILatch(source: source))
+        midi.addRoute(MIDIRoute(source: source))
         XCTAssertNil(midi.controlMappings[.mute])
-        XCTAssertEqual(MIDIManager(hardware: MockMIDIHardware(), userDefaults: defaults).latches, midi.latches)
+        XCTAssertEqual(MIDIManager(hardware: MockMIDIHardware(), userDefaults: defaults).routes, midi.routes)
         midi.setBinding(source, for: .tuner)
-        XCTAssertTrue(midi.latches.isEmpty)
+        XCTAssertTrue(midi.routes.isEmpty)
+    }
+
+    func testOneButtonSwapsTwoTargetsAndRespectsRange() {
+        let sink = MIDISink()
+        let log = SentMIDI()
+        sink.setEngineActive(scheduleBlock: { _, _, length, bytes in
+            log.messages.append(Array(UnsafeBufferPointer(start: bytes, count: length)))
+        })
+        let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)
+        let targets = [
+            MIDIRouteTarget(destination: .controlChange(21)),
+            MIDIRouteTarget(destination: .controlChange(22), isInverted: true)
+        ]
+        sink.setRoutes([MIDIRoute(source: source, targets: targets)])
+        for _ in 0..<2 {
+            _ = sink.process(.controlChange(channel: 1, controller: 20, value: 127), origin: .hardware)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(log.messages, [[0xB0, 21, 127], [0xB0, 22, 0], [0xB0, 21, 0], [0xB0, 22, 127]])
+
+        log.messages = []
+        sink.setRoutes([MIDIRoute(source: source, mode: .pedal, targets: [
+            MIDIRouteTarget(destination: .controlChange(21), minimum: 0.5, maximum: 1)
+        ])])
+        for value: UInt8 in [0, 127] {
+            _ = sink.process(.controlChange(channel: 1, controller: 20, value: value), origin: .hardware)
+        }
+        XCTAssertEqual(log.messages, [[0xB0, 21, 64], [0xB0, 21, 127]])
+
+        log.messages = []
+        sink.setRoutes([MIDIRoute(source: source, mode: .hold)])
+        for value: UInt8 in [127, 0] {
+            _ = sink.process(.controlChange(channel: 1, controller: 20, value: value), origin: .hardware)
+        }
+        XCTAssertEqual(log.messages, [[0xB0, 20, 127], [0xB0, 20, 0]])
+    }
+
+    /// Uses Apple's delay, a real Audio Unit, in place of Helix.
+    @MainActor
+    func testMappingMovesARealPluginParameter() throws {
+        let midi = MIDIManager(hardware: MockMIDIHardware(), userDefaults: makeIsolatedDefaults())
+        let unit = AVAudioUnitDelay()
+        midi.setParameterTree(unit.auAudioUnit.parameterTree, for: .helix)
+        let option = try XCTUnwrap(midi.pluginParameters.first)
+        let parameter = try XCTUnwrap(unit.auAudioUnit.parameterTree?.parameter(withAddress: option.address))
+        let target = MIDIRouteTarget(destination: .parameter(.helix, address: option.address, name: option.name))
+        let route = MIDIRoute(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20), targets: [target])
+
+        XCTAssertFalse(midi.sendTarget(target, of: route), "Nothing is sent while the engine is stopped.")
+        midi.attachAudioUnitSink(nil)
+        XCTAssertTrue(midi.sendTarget(target, of: route))
+        XCTAssertEqual(parameter.value, parameter.maxValue, accuracy: 0.01)
+        XCTAssertTrue(midi.sendTarget(target, of: route))
+        XCTAssertEqual(parameter.value, parameter.minValue, accuracy: 0.01)
+    }
+
+    func testMappingReadsButtonsSavedByTheVersionBefore() throws {
+        let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)
+        let encodedSource = try XCTUnwrap(String(data: JSONEncoder().encode(source), encoding: .utf8))
+        let old = "[{\"id\":\"\(UUID().uuidString)\",\"source\":\(encodedSource),\"outputCC\":33,\"pressesWithZero\":true}]"
+        let route = try XCTUnwrap(JSONDecoder().decode([MIDIRoute].self, from: Data(old.utf8)).first)
+        XCTAssertEqual(route.targets.map(\.destination), [.controlChange(33)])
+        XCTAssertTrue(route.pressesWithZero)
+        XCTAssertEqual(route.mode, .alternate)
     }
 
     // MARK: - Tuner
@@ -4480,10 +4544,16 @@ final class PluckTests: XCTestCase {
             userDefaults: makeIsolatedDefaults(), stateDirectoryURL: makeStateDirectory()
         )
         try picture("sidebar", size: NSSize(width: 272, height: 760), SignalChainSidebar(manager: manager))
-        manager.midiManager.addLatch(MIDILatch(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)))
-        manager.midiManager.addLatch(MIDILatch(source: MIDIControlBinding(channel: 1, kind: .note, number: 60), outputCC: 21))
-        try picture("buttons", size: NSSize(width: 560, height: 300), MIDIPanelView(
-            manager: manager, midiManager: manager.midiManager, fullScreenController: nil, selectedTab: .constant(.buttons)
+        let midi = manager.midiManager
+        midi.addRoute(MIDIRoute(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20), targets: [
+            MIDIRouteTarget(destination: .parameter(.helix, address: 1, name: "Switch 1")),
+            MIDIRouteTarget(destination: .parameter(.helix, address: 2, name: "Switch 2"), isInverted: true)
+        ]))
+        midi.addRoute(MIDIRoute(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 11), mode: .pedal, targets: [
+            MIDIRouteTarget(destination: .parameter(.aux, address: 3, name: "Mix"), minimum: 0.1, maximum: 0.65)
+        ]))
+        try picture("mapping", size: NSSize(width: 690, height: 330), MIDIPanelView(
+            manager: manager, midiManager: midi, fullScreenController: nil, selectedTab: .constant(.mapping)
         ).background(Color(NSColor.windowBackgroundColor)))
         try picture("appearance", size: NSSize(width: 320, height: 440), AppearancePanelView())
     }
