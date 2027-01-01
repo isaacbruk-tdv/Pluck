@@ -105,6 +105,9 @@ public final class TempoModel: ObservableObject {
     /// Changes with every tap, to blink.
     @Published private(set) var tapCount = 0
 
+    /// The beat light counts from here, so it blinks along with the taps.
+    @Published private(set) var beatStart = Date()
+
     private let userDefaults: UserDefaults
     private let clock: TempoClock
     private var tapTempo = TapTempo()
@@ -119,7 +122,13 @@ public final class TempoModel: ObservableObject {
 
     func tap(at time: TimeInterval = CFAbsoluteTimeGetCurrent()) {
         tapCount += 1
+        beatStart = Date(timeIntervalSinceReferenceDate: time)
         if let tapped = tapTempo.tap(at: time) { setBPM(tapped) }
+    }
+
+    /// Without the decimal when it is a whole number.
+    var label: String {
+        bpm == bpm.rounded() ? "\(Int(bpm))" : String(format: "%.1f", bpm)
     }
 
     func setBPM(_ value: Double) {
@@ -132,44 +141,92 @@ public final class TempoModel: ObservableObject {
 
 // MARK: - Views
 
-/// Tempo in the sidebar: tap it or step it.
+/// Tempo in the sidebar, large enough to read while playing. The whole box is the tap button.
 struct TempoSection: View {
     @ObservedObject var tempo: TempoModel
     @ObservedObject var appearance = AppearanceModel.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Tempo")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(PluckTheme.textMuted)
-            HStack(spacing: 10) {
-                Button {
-                    tempo.tap()
-                } label: {
-                    Text("Tap")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(PluckTheme.text)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(PluckTheme.control))
-                        .overlay(TapFlash(count: tempo.tapCount))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Marca el tempo con varios clics, o mapea Tap Tempo a tu pedal en el panel MIDI")
+            HStack {
+                Text("Tempo")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PluckTheme.textMuted)
+                Spacer()
                 Stepper(
+                    "Ajustar",
                     value: Binding(get: { tempo.bpm.rounded() }, set: { tempo.setBPM($0) }),
                     in: TapTempo.range,
                     step: 1
-                ) {
-                    Text(String(format: "%.1f BPM", tempo.bpm))
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundColor(PluckTheme.text)
-                }
+                )
+                .font(.system(size: 11))
+                .foregroundColor(PluckTheme.textMuted)
+                .controlSize(.small)
                 .fixedSize()
-                .accessibilityLabel("Tempo")
+                .accessibilityLabel("Ajustar tempo")
             }
+            Button {
+                tempo.tap()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    BeatLight(bpm: tempo.bpm, start: tempo.beatStart, size: 14)
+                        .padding(.trailing, 4)
+                    Text(tempo.label)
+                        .font(.system(size: 46, weight: .bold).monospacedDigit())
+                        .foregroundColor(PluckTheme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text("BPM")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(PluckTheme.textMuted)
+                    Spacer(minLength: 0)
+                    Text("Tap")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(PluckTheme.textMuted)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity)
+                .frame(height: 64)
+                .background(RoundedRectangle(cornerRadius: 10).fill(PluckTheme.raised))
+                .overlay(TapFlash(count: tempo.tapCount))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Haz clic al ritmo, o mapea Tap Tempo a tu pedal en el panel MIDI")
+            .accessibilityLabel("Tap Tempo")
+            .accessibilityValue("\(tempo.label) BPM")
         }
+    }
+}
+
+/// A dot that lights on each beat. It redraws once per beat, not continuously.
+private struct BeatLight: View {
+    let bpm: Double
+    let start: Date
+    let size: CGFloat
+
+    var body: some View {
+        TimelineView(.periodic(from: start, by: 60 / bpm)) { timeline in
+            BeatDot(beat: timeline.date, size: size)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct BeatDot: View {
+    let beat: Date
+    let size: CGFloat
+    @State private var isLit = false
+
+    var body: some View {
+        Circle()
+            .fill(PluckTheme.live)
+            .opacity(isLit ? 1 : 0.18)
+            .frame(width: size, height: size)
+            .onChange(of: beat) { _ in
+                isLit = true
+                withAnimation(.easeOut(duration: 0.18)) { isLit = false }
+            }
     }
 }
 
@@ -198,9 +255,15 @@ struct TempoButton: View {
         Button {
             tempo.tap()
         } label: {
-            Text("\(Int(tempo.bpm.rounded())) BPM")
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundColor(.secondary)
+            HStack(spacing: 6) {
+                BeatLight(bpm: tempo.bpm, start: tempo.beatStart, size: 8)
+                Text("\(Int(tempo.bpm.rounded()))")
+                    .font(.system(size: 17, weight: .bold).monospacedDigit())
+                    .foregroundColor(.primary)
+                Text("BPM")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
+            }
                 .padding(.horizontal, 7)
                 .frame(height: 24)
                 .overlay(TapFlash(count: tempo.tapCount))

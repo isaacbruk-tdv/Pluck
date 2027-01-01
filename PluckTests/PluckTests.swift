@@ -4585,6 +4585,8 @@ final class PluckTests: XCTestCase {
             hardware: MockAudioHardware(devices: []), backend: MockAudioBackend(),
             userDefaults: makeIsolatedDefaults(), stateDirectoryURL: makeStateDirectory()
         )
+        manager.tempoModel.setBPM(128.5)
+        try picture("tempo-button", size: NSSize(width: 160, height: 40), TempoButton(tempo: manager.tempoModel).background(Color(NSColor.windowBackgroundColor)))
         try picture("sidebar", size: NSSize(width: 272, height: 760), SignalChainSidebar(manager: manager))
         let midi = manager.midiManager
         midi.addRoute(MIDIRoute(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20), targets: [
