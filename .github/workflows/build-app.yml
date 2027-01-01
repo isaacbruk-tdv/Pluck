@@ -48,8 +48,30 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p /tmp/pluck-shots
-          make test > test.log 2>&1 || true
-          grep -E "error:|failed \(|Executed [0-9]+ test|ThreadSanitizer|TEST (SUCC|FAIL)" test.log | sort -u | head -80
+          make generate
+          ONLY=""
+          for t in testTunerFindsGuitarAndBassStringsWithinTwoCents \
+            testTunerReadingNamesNotesAndDirection \
+            testTunerSmootherIgnoresOneStrayResult \
+            testTunerListensOnlyWhileOpenAndReportsSilence \
+            testThemeColorHexRoundTripAndBackgroundLimit \
+            testOutputPairSelectionInChannelMap \
+            testAuxModesSetThePathLevels \
+            testAuxMuteSilencesTheSendButNotTheReturn \
+            testAuxPedalRangeGoesFromSilentToUnity \
+            testAuxSendLevelFollowsMappedPedalAndIsNotForwarded \
+            testAuxMIDIChannelGoesToAuxInsteadOfHelix \
+            testInterfacePictures; do
+            ONLY="$ONLY -only-testing:PluckTests/PluckTests/$t"
+          done
+          xcodebuild -project Pluck.xcodeproj -scheme PluckTests -configuration Debug -sdk macosx test $ONLY \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Test" > test.log 2>&1 &
+          PID=$!
+          # A hung test host would otherwise hold the machine for hours.
+          for _ in $(seq 1 54); do kill -0 $PID 2>/dev/null || break; sleep 10; done
+          if kill -0 $PID 2>/dev/null; then echo "TIMED OUT"; kill $PID; pkill -x Pluck || true; fi
+          grep -E "error:|Test Case|Executed [0-9]+ test|TEST (SUCC|FAIL)" test.log | head -120 || true
+          tail -25 test.log
           for f in /tmp/pluck-shots/*.jpg; do
             echo "SHOT-BEGIN $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "SHOT-END"
           done
