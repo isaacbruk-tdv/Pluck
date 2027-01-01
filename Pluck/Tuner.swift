@@ -157,9 +157,12 @@ enum PitchDetector {
 struct TunerReading: Equatable, Sendable {
     static let inTuneCents = 3.0
     private static let names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+    private static let solfegeNames = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
 
     let frequency: Double
     let noteName: String
+    /// Mi for E, as notes are named in Spanish.
+    let solfegeName: String
     let octave: Int
     /// -50 (flat) to 50 (sharp).
     let cents: Double
@@ -170,7 +173,9 @@ struct TunerReading: Equatable, Sendable {
         let pitch = Self.pitch(of: frequency, referenceA: referenceA)
         let nearest = Int(pitch.rounded())
         self.frequency = frequency
-        noteName = Self.names[((nearest % 12) + 12) % 12]
+        let index = ((nearest % 12) + 12) % 12
+        noteName = Self.names[index]
+        solfegeName = Self.solfegeNames[index]
         octave = Int((Double(nearest) / 12).rounded(.down)) - 1
         cents = (pitch - Double(nearest)) * 100
     }
@@ -342,10 +347,10 @@ struct TunerView: View {
     }
 
     private var message: String {
-        guard isRunning else { return "Start the engine to tune" }
-        guard let reading = tuner.reading else { return "Play one string" }
-        if reading.isInTune { return "In tune" }
-        return reading.cents < 0 ? "Flat: tighten" : "Sharp: loosen"
+        guard isRunning else { return "Inicia el audio para afinar" }
+        guard let reading = tuner.reading else { return "Toca una cuerda" }
+        if reading.isInTune { return "Afinada" }
+        return reading.cents < 0 ? "Grave: aprieta" : "Aguda: afloja"
     }
 
     var body: some View {
@@ -353,13 +358,13 @@ struct TunerView: View {
             VStack(spacing: 0) {
                 header
                 Spacer(minLength: 8)
-                note(size: min(geo.size.height * 0.36, geo.size.width * 0.28, 300))
+                note(size: min(geo.size.height * 0.36, geo.size.width * 0.2, 280))
                 Text(message)
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundColor(tint)
                     .padding(.top, 4)
                 if !isRunning {
-                    Button("Start") { onStart() }
+                    Button("Iniciar") { onStart() }
                         .controlSize(.large)
                         .disabled(!canStart)
                         .padding(.top, 12)
@@ -380,32 +385,32 @@ struct TunerView: View {
 
     private var header: some View {
         HStack(spacing: 18) {
-            Text("Tuner")
+            Text("Afinador")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(PluckTheme.text)
             Spacer()
             Stepper(
-                "A4 = \(tuner.referenceA) Hz",
+                "La = \(tuner.referenceA) Hz",
                 value: Binding(get: { tuner.referenceA }, set: { tuner.setReferenceA($0) }),
                 in: TunerModel.referenceRange
             )
             .fixedSize()
             Toggle(
-                "Mute while tuning",
+                "Silenciar al afinar",
                 isOn: Binding(get: { tuner.mutesOutput }, set: { tuner.setMutesOutput($0) })
             )
             .toggleStyle(.checkbox)
-            Button("Close") { tuner.setOpen(false) }
+            Button("Cerrar") { tuner.setOpen(false) }
                 .keyboardShortcut(.cancelAction)
         }
     }
 
     private func note(size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(tuner.reading?.noteName ?? "–")
+            Text(tuner.reading?.solfegeName ?? "–")
                 .font(.system(size: size, weight: .bold))
             if let reading = tuner.reading {
-                Text("\(reading.octave)")
+                Text("\(reading.noteName)\(reading.octave)")
                     .font(.system(size: size * 0.28, weight: .medium))
                     .opacity(0.7)
             }
@@ -459,7 +464,7 @@ struct TunerButton: View {
     var body: some View {
         TitleBarIconButton(
             systemImage: "tuningfork",
-            title: tuner.isOpen ? "Close Tuner" : "Tuner",
+            title: tuner.isOpen ? "Cerrar afinador" : "Afinador",
             shortcut: ["⌘", "T"],
             tint: tuner.isOpen ? PluckTheme.live : nil
         ) {
@@ -472,7 +477,7 @@ struct TunerMenuItem: View {
     @ObservedObject var tuner: TunerModel
 
     var body: some View {
-        Button(tuner.isOpen ? "Close Tuner" : "Tuner") { tuner.toggle() }
+        Button(tuner.isOpen ? "Cerrar afinador" : "Afinador") { tuner.toggle() }
             .keyboardShortcut("t", modifiers: [.command])
     }
 }

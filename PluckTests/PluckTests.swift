@@ -4292,6 +4292,7 @@ final class PluckTests: XCTestCase {
     func testTunerReadingNamesNotesAndDirection() {
         let low = TunerReading(frequency: 82.0, referenceA: 440)
         XCTAssertEqual(low.noteName, "E")
+        XCTAssertEqual(low.solfegeName, "Mi")
         XCTAssertEqual(low.octave, 2)
         XCTAssertLessThan(low.cents, 0)
         XCTAssertTrue(TunerReading(frequency: 440, referenceA: 440).isInTune)
@@ -4355,7 +4356,7 @@ final class PluckTests: XCTestCase {
 
         let capture = TunerCapture()
         capture.setSampleRate(48000)
-        for (name, frequency) in [("tuner-flat", 81.6), ("tuner-in-tune", 196.0)] {
+        for (name, frequency) in [("tuner-flat", 81.6), ("tuner-in-tune", 196.0), ("tuner-wide", 103.0)] {
             let tuner = TunerModel(userDefaults: makeIsolatedDefaults(), capture: capture)
             tuner.setOpen(true)
             let samples = pluckedString(frequency, sampleRate: 48000)

@@ -57,7 +57,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxMute: return "Aux Mute"
         case .auxSendLevel: return "Aux Send Level"
         case .auxView: return "Show / Hide Aux"
-        case .tuner: return "Tuner"
+        case .tuner: return "Afinador"
         }
     }
 
@@ -71,7 +71,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxMute: return "Aux Mute"
         case .auxSendLevel: return "Aux Send"
         case .auxView: return "Aux View"
-        case .tuner: return "Tuner"
+        case .tuner: return "Afinador"
         }
     }
 
@@ -94,7 +94,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxView:
             return "Shows or hides the aux plugin under Helix (sound is not affected)."
         case .tuner:
-            return "Opens or closes the tuner, and mutes the output meanwhile if Mute while tuning is on."
+            return "Abre o cierra el afinador, y silencia la salida mientras si está activo Silenciar al afinar."
         }
     }
 }
