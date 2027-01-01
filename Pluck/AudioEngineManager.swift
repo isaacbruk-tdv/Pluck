@@ -505,8 +505,23 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         guard hwInputFormat.channelCount > 0 else {
             throw NSError(domain: "LiveAudioBackend", code: -13, userInfo: [NSLocalizedDescriptionKey: "Direct input format has no channels."])
         }
-        guard inputChannel >= 0 && inputChannel < Int(hwInputFormat.channelCount) else {
-            throw NSError(domain: "LiveAudioBackend", code: -14, userInfo: [NSLocalizedDescriptionKey: "Selected input channel #\(inputChannel + 1) exceeds direct input channels (\(hwInputFormat.channelCount))."])
+        // AVAudioEngine keeps the channel count of the system default input (one, for a built-in
+        // mic) after the unit is bound to an interface with more. When the chosen channel is past
+        // that count, have the HAL unit deliver it as the first channel instead.
+        let inputChannelMap: [Int32]?
+        let engineInputChannel: Int
+        if inputChannel >= 0 && inputChannel < Int(hwInputFormat.channelCount) {
+            inputChannelMap = nil
+            engineInputChannel = inputChannel
+        } else {
+            let deviceChannels = CoreAudioHelper.getChannelCount(deviceID: inputDeviceID, isInput: true)
+            guard inputChannel >= 0 && inputChannel < deviceChannels else {
+                throw NSError(domain: "LiveAudioBackend", code: -14, userInfo: [NSLocalizedDescriptionKey: "Selected input channel #\(inputChannel + 1) exceeds direct input channels (\(deviceChannels))."])
+            }
+            var map = [Int32](repeating: -1, count: Int(hwInputFormat.channelCount))
+            map[0] = Int32(inputChannel)
+            inputChannelMap = map
+            engineInputChannel = 0
         }
         guard hwInputFormat.commonFormat == .pcmFormatFloat32 && !hwInputFormat.isInterleaved else {
             throw NSError(domain: "LiveAudioBackend", code: -15, userInfo: [NSLocalizedDescriptionKey: "Unsupported direct input PCM format."])
@@ -522,7 +537,7 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         let selectPair = try InputChannelSelectAudioUnit.makeNode(
             inputFormat: hwInputFormat,
             monoFormat: monoFormat,
-            inputChannel: inputChannel,
+            inputChannel: engineInputChannel,
             ringBuffer: inGain == nil ? ringBuffer : nil
         )
         self.inputSelectNode = selectPair.node
@@ -552,9 +567,16 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
             subDeviceChannelCounts: subDeviceChannelCounts,
             includeGlobalScope: false
         )
+        if let inputChannelMap {
+            try applyInputChannelMap(inputChannelMap, to: inputNode)
+        }
 
         if shouldStart {
             try newEngine.start()
+            // Starting must not have reset the map, or the wrong input would be heard.
+            if let inputChannelMap {
+                try verifyInputChannelMap(inputChannelMap, on: inputNode)
+            }
         }
     }
 
@@ -735,6 +757,42 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
             engine.connect(postAuxNode, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereoFormat)
         }
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: stereoFormat)
+    }
+
+    /// Chooses which device channels the HAL unit's input element (bus 1) delivers.
+    private func applyInputChannelMap(_ map: [Int32], to inputNode: AVAudioInputNode) throws {
+        guard let inputUnit = inputNode.audioUnit else {
+            throw NSError(domain: "LiveAudioBackend", code: -16, userInfo: [NSLocalizedDescriptionKey: "Input audio unit unavailable for channel selection."])
+        }
+        var values = map
+        let status = AudioUnitSetProperty(
+            inputUnit,
+            kAudioOutputUnitProperty_ChannelMap,
+            kAudioUnitScope_Output,
+            1,
+            &values,
+            UInt32(values.count * MemoryLayout<Int32>.size)
+        )
+        guard status == noErr else {
+            throw NSError(domain: "LiveAudioBackend", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Couldn't select input channel #\(map[0] + 1) for direct mode (\(status))."])
+        }
+    }
+
+    private func verifyInputChannelMap(_ map: [Int32], on inputNode: AVAudioInputNode) throws {
+        var current = [Int32](repeating: -1, count: map.count)
+        var size = UInt32(current.count * MemoryLayout<Int32>.size)
+        guard let inputUnit = inputNode.audioUnit,
+              AudioUnitGetProperty(
+                  inputUnit,
+                  kAudioOutputUnitProperty_ChannelMap,
+                  kAudioUnitScope_Output,
+                  1,
+                  &current,
+                  &size
+              ) == noErr,
+              current == map else {
+            throw NSError(domain: "LiveAudioBackend", code: -17, userInfo: [NSLocalizedDescriptionKey: "Input channel #\(map[0] + 1) was not kept in direct mode."])
+        }
     }
 
     func setAux(unit: AVAudioUnit?, control: AuxSendControl) {
