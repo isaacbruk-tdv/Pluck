@@ -112,6 +112,33 @@ public final class CoreAudioHelper {
         return retained.takeRetainedValue() as String
     }
 
+    /// The driver's name for each input channel (empty strings where it gives none), or an empty
+    /// array when it names no channel at all.
+    public static func getInputChannelNames(deviceID: AudioDeviceID, count: Int) -> [String] {
+        guard count > 0 else { return [] }
+        let names: [String] = (1...count).map { channel in
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioObjectPropertyElementName,
+                mScope: kAudioObjectPropertyScopeInput,
+                mElement: AudioObjectPropertyElement(channel)
+            )
+            guard AudioObjectHasProperty(deviceID, &address) else { return "" }
+            var cfStr: Unmanaged<CFString>?
+            var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &cfStr)
+            guard status == noErr, let retained = cfStr else { return "" }
+            return (retained.takeRetainedValue() as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return names.allSatisfy(\.isEmpty) ? [] : names
+    }
+
+    /// Whether a channel's name says it carries the computer's own playback. Playing through such
+    /// a channel feeds Pluck's output back into its input.
+    public static func isPlaybackReturnChannel(named name: String) -> Bool {
+        let lowered = name.lowercased()
+        return lowered.contains("streaming") || lowered.contains("loopback")
+    }
+
     public static func isMultiOutputDevice(deviceID: AudioDeviceID, uid: String) -> Bool {
         var transportAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyTransportType,

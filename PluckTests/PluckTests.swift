@@ -4525,4 +4525,10 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(helix, 1)
         XCTAssertEqual(aux, 1)
     }
+
+    func testStreamingChannelsAreRecognisedAsPlaybackReturns() {
+        XCTAssertTrue(CoreAudioHelper.isPlaybackReturnChannel(named: "UR22C Streaming R"))
+        XCTAssertTrue(CoreAudioHelper.isPlaybackReturnChannel(named: "Loopback 1"))
+        XCTAssertFalse(CoreAudioHelper.isPlaybackReturnChannel(named: "UR22C Input 2"))
+    }
 }

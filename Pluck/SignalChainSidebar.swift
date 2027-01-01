@@ -299,6 +299,32 @@ private struct ChainStage<Trailing: View, Content: View>: View {
 private struct InputStage: View {
     @ObservedObject var manager: AudioEngineManager
     @ObservedObject var gainModel: InputGainModel
+    @State private var channelNames: [String] = []
+
+    private func channelLabel(_ channel: Int) -> String {
+        guard channelNames.indices.contains(channel), !channelNames[channel].isEmpty else { return "\(channel + 1)" }
+        return "\(channel + 1) · \(channelNames[channel])"
+    }
+
+    private var isPlaybackReturn: Bool {
+        channelNames.indices.contains(manager.selectedInputChannel) &&
+            CoreAudioHelper.isPlaybackReturnChannel(named: channelNames[manager.selectedInputChannel])
+    }
+
+    private var channelPicker: some View {
+        Picker("", selection: $manager.selectedInputChannel) {
+            if let channels = manager.selectedInputDevice?.inputChannels, channels > 0 {
+                ForEach(0..<channels, id: \.self) { channel in
+                    Text(channelLabel(channel)).tag(channel)
+                }
+            } else {
+                Text("—").tag(0)
+            }
+        }
+        .labelsHidden()
+        .help("Input channel")
+        .accessibilityLabel("Input Channel")
+    }
 
     var body: some View {
         ChainStage(
@@ -328,19 +354,24 @@ private struct InputStage: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Input Device")
 
-                Picker("", selection: $manager.selectedInputChannel) {
-                    if let channels = manager.selectedInputDevice?.inputChannels, channels > 0 {
-                        ForEach(0..<channels, id: \.self) { channel in
-                            Text("\(channel + 1)").tag(channel)
-                        }
-                    } else {
-                        Text("—").tag(0)
-                    }
+                if channelNames.isEmpty {
+                    channelPicker.frame(width: 54)
                 }
-                .labelsHidden()
-                .frame(width: 54)
-                .help("Input channel")
-                .accessibilityLabel("Input Channel")
+            }
+            .task(id: manager.selectedInputDevice) {
+                let device = manager.selectedInputDevice
+                channelNames = device.map {
+                    CoreAudioHelper.getInputChannelNames(deviceID: $0.deviceID, count: $0.inputChannels)
+                } ?? []
+            }
+            if !channelNames.isEmpty {
+                channelPicker.frame(maxWidth: .infinity)
+            }
+            if isPlaybackReturn {
+                Text("This channel is a copy of what your Mac plays, so it will feed back. Pick your guitar's input.")
+                    .font(.system(size: 11))
+                    .foregroundColor(PluckTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ChainMeter(model: manager.meterModel, isInput: true)
         }
@@ -559,12 +590,14 @@ private struct ChainMeter: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(PluckTheme.danger)
                 .help("The signal clipped. Click to clear.")
-                .frame(width: 40, alignment: .trailing)
+                .frame(width: 46, alignment: .trailing)
             } else {
                 Text(db <= -59.9 ? "—" : String(format: "%.0f dB", db))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(PluckTheme.textMuted)
-                    .frame(width: 40, alignment: .trailing)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: 46, alignment: .trailing)
             }
         }
     }
