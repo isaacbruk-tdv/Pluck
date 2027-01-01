@@ -5,6 +5,8 @@ import SwiftUI
 enum PluckTheme {
     static let line = Color.white.opacity(0.10)
     static let warning = Color(red: 0.96, green: 0.69, blue: 0.29)
+    /// Fixed, so that in tune is green whatever accent the user picks.
+    static let inTune = Color(red: 0.30, green: 0.85, blue: 0.39)
     static let danger = Color(red: 0.95, green: 0.36, blue: 0.34)
     static let text = Color.white.opacity(0.92)
     static let textMuted = Color.white.opacity(0.58)

@@ -53,6 +53,8 @@ jobs:
           for t in testTunerFindsGuitarAndBassStringsWithinTwoCents \
             testTunerReadingNamesNotesAndDirection \
             testTunerSmootherIgnoresOneStrayResult \
+            testTunerRecognisesStringsAndAimsAtTheirNote \
+            testTunerMarksAStringOnceItHoldsItsNote \
             testTunerListensOnlyWhileOpenAndReportsSilence \
             testThemeColorHexRoundTripAndBackgroundLimit \
             testOutputPairSelectionInChannelMap \

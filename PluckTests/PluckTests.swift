@@ -4299,6 +4299,47 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(TunerReading(frequency: 440, referenceA: 440).octave, 4)
     }
 
+    func testTunerRecognisesStringsAndAimsAtTheirNote() {
+        // A string 1.3 semitones flat still aims at E, not at the D♯ it sounds like.
+        let loose = TunerReading(frequency: 76.5, referenceA: 440, tuning: .guitar)
+        XCTAssertEqual(loose.string, 0)
+        XCTAssertEqual(loose.noteName, "E")
+        XCTAssertLessThan(loose.cents, -100)
+        for (index, frequency) in [82.41, 110, 146.83, 196, 246.94, 329.63].enumerated() {
+            let reading = TunerReading(frequency: frequency, referenceA: 440, tuning: .guitar)
+            XCTAssertEqual(reading.string, index)
+            XCTAssertTrue(reading.isInTune)
+        }
+        XCTAssertEqual(TunerReading(frequency: 73.42, referenceA: 440, tuning: .dropD).solfegeName, "Re")
+        XCTAssertEqual(TunerReading(frequency: 77.78, referenceA: 440, tuning: .halfStepDown).solfegeName, "Mi♭")
+        XCTAssertEqual(TunerReading(frequency: 41.2, referenceA: 440, tuning: .bass).string, 0)
+        XCTAssertEqual(TunerReading(frequency: 110, referenceA: 440, tuning: .guitar, lockedString: 2).noteName, "D")
+    }
+
+    @MainActor
+    func testTunerMarksAStringOnceItHoldsItsNote() {
+        let capture = TunerCapture()
+        capture.setSampleRate(48000)
+        let tuner = TunerModel(userDefaults: makeIsolatedDefaults(), capture: capture)
+        tuner.setOpen(true)
+        let start = Date()
+        func play(_ frequency: Double, at seconds: TimeInterval) {
+            let samples = pluckedString(frequency, sampleRate: 48000)
+            capture.write(samples, count: samples.count)
+            tuner.update(now: start.addingTimeInterval(seconds))
+        }
+        play(110, at: 0)
+        XCTAssertTrue(tuner.tunedStrings.isEmpty)
+        play(110, at: 0.5)
+        XCTAssertEqual(tuner.tunedStrings, [1])
+        play(196, at: 1)
+        play(196, at: 1.1)
+        play(196, at: 1.6)
+        XCTAssertEqual(tuner.tunedStrings, [1, 3])
+        tuner.setOpen(false)
+        XCTAssertTrue(tuner.tunedStrings.isEmpty)
+    }
+
     func testTunerSmootherIgnoresOneStrayResult() {
         var smoother = TunerSmoother()
         XCTAssertEqual(smoother.add(110), 110)
@@ -4346,7 +4387,7 @@ final class PluckTests: XCTestCase {
             window.contentView = hosting
             window.setContentSize(size)
             hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
             hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
             let data = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.6]))
@@ -4360,6 +4401,8 @@ final class PluckTests: XCTestCase {
             let tuner = TunerModel(userDefaults: makeIsolatedDefaults(), capture: capture)
             tuner.setOpen(true)
             let samples = pluckedString(frequency, sampleRate: 48000)
+            capture.write(samples, count: samples.count)
+            tuner.update(now: Date().addingTimeInterval(-0.5))
             capture.write(samples, count: samples.count)
             tuner.update()
             try picture(name, size: NSSize(width: 1000, height: 640), TunerView(tuner: tuner, isRunning: true, canStart: true, onStart: {}))

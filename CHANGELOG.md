@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Tuner** (`⌘T`, title-bar button, or a mapped MIDI pedal): reads the guitar before input gain, covers guitar and bass, and mutes the output while it is open.
+- **Tuner** (`⌘T`, title-bar button, or a mapped MIDI pedal): reads the guitar before input gain, recognises which guitar or bass string is played and turns green at its note (standard, Drop D, half step down, bass or chromatic), and mutes the output while it is open.
 - **Appearance**: choose the accent, Helix, aux and background colors, and put your own logo at the bottom of the sidebar.
 - **Output routing**: choose the output pair, and Stereo, Mono, or the whole signal on output 1 or 2 only.
 - **Aux send**: one extra Audio Unit effect after Helix, switchable between **Series**, **Parallel** and **Send** while playing, docked under the Helix editor in the same window (or in its own window), with send, return, mute and saved state. **Pluck Control** can learn **Aux Mute**, **Aux Send Level** (expression pedal) and **Show / Hide Aux**, and one MIDI channel can be routed to the aux plugin instead of Helix.
