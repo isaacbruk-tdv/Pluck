@@ -165,6 +165,17 @@ struct ContentView: View {
                 case .none:
                     break
                 }
+            case .tuner:
+                switch intent {
+                case .toggle:
+                    manager.tunerModel.toggle()
+                case .setOn:
+                    manager.tunerModel.setOpen(true)
+                case .setOff:
+                    manager.tunerModel.setOpen(false)
+                case .none:
+                    break
+                }
             }
         }
     }
@@ -206,6 +217,8 @@ struct ContentView: View {
                     availableHeight: geo.size.height
                 )
             }
+            .modifier(HiddenWhileTuning(tuner: manager.tunerModel))
+            .overlay(TunerOverlay(tuner: manager.tunerModel, manager: manager))
         }
     }
 
@@ -339,6 +352,7 @@ private struct TitleBarToolbar: ViewModifier {
             meterModel: manager.meterModel,
             isEngineRunning: manager.isRunning
         )
+        TunerButton(tuner: manager.tunerModel)
     }
 
     // Toolbar builders can't branch before macOS 13, so the condition lives inside the item.

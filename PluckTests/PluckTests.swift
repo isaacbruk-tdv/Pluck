@@ -4255,4 +4255,120 @@ final class PluckTests: XCTestCase {
         XCTAssertLessThanOrEqual(ThemeSlot.background.adjusted(white).luminance, 0.161)
         XCTAssertEqual(ThemeSlot.accent.adjusted(white), white)
     }
+
+    // MARK: - Tuner
+
+    /// A plucked string: eight harmonics, slightly stretched, that die away at different rates.
+    private func pluckedString(_ frequency: Double, sampleRate: Double, seconds: Double = 0.3) -> [Float] {
+        let levels = [0.4, 1, 0.7, 0.5, 0.4, 0.3, 0.2, 0.1]
+        return (0..<Int(seconds * sampleRate)).map { index in
+            let time = Double(index) / sampleRate
+            var sum = 0.0
+            for (offset, level) in levels.enumerated() {
+                let harmonic = Double(offset + 1)
+                let stretched = harmonic * (1 + 5e-5 * harmonic * harmonic).squareRoot()
+                sum += level * sin(2 * .pi * frequency * stretched * time + harmonic) * exp(-time * (1 + harmonic))
+            }
+            return Float(0.05 * sum)
+        }
+    }
+
+    func testTunerFindsGuitarAndBassStringsWithinTwoCents() throws {
+        for sampleRate in [44100.0, 48000, 96000] {
+            for frequency in [41.2, 61.74, 82.41, 110, 146.83, 196, 246.94, 329.63, 659.26, 1318.5] {
+                let samples = pluckedString(frequency, sampleRate: sampleRate)
+                let needed = PitchDetector.requiredSamples(sampleRate: sampleRate)
+                let found = try XCTUnwrap(
+                    PitchDetector.frequency(in: Array(samples.suffix(needed)), sampleRate: sampleRate),
+                    "\(frequency) Hz at \(sampleRate)"
+                )
+                XCTAssertEqual(1200 * log2(found / frequency), 0, accuracy: 2, "\(frequency) Hz at \(sampleRate)")
+            }
+        }
+        XCTAssertNil(PitchDetector.frequency(in: [Float](repeating: 0, count: 20000), sampleRate: 48000))
+    }
+
+    func testTunerReadingNamesNotesAndDirection() {
+        let low = TunerReading(frequency: 82.0, referenceA: 440)
+        XCTAssertEqual(low.noteName, "E")
+        XCTAssertEqual(low.octave, 2)
+        XCTAssertLessThan(low.cents, 0)
+        XCTAssertTrue(TunerReading(frequency: 440, referenceA: 440).isInTune)
+        XCTAssertEqual(TunerReading(frequency: 440, referenceA: 440).octave, 4)
+    }
+
+    func testTunerSmootherIgnoresOneStrayResult() {
+        var smoother = TunerSmoother()
+        XCTAssertEqual(smoother.add(110), 110)
+        XCTAssertNil(smoother.add(220))
+        XCTAssertEqual(smoother.add(110), 110)
+        XCTAssertNil(smoother.add(146.8))
+        XCTAssertNotNil(smoother.add(146.8))
+    }
+
+    @MainActor
+    func testTunerListensOnlyWhileOpenAndReportsSilence() {
+        let capture = TunerCapture()
+        capture.setSampleRate(48000)
+        let tuner = TunerModel(userDefaults: makeIsolatedDefaults(), capture: capture)
+        var silence: [Bool] = []
+        tuner.onSilenceChanged = { silence.append($0) }
+        let samples = pluckedString(110, sampleRate: 48000)
+
+        capture.write(samples, count: samples.count)
+        XCTAssertEqual(capture.writtenCount, 0)
+
+        tuner.setOpen(true)
+        capture.write(samples, count: samples.count)
+        tuner.update()
+        XCTAssertEqual(tuner.reading?.noteName, "A")
+        XCTAssertEqual(tuner.reading?.octave, 2)
+        tuner.setMutesOutput(false)
+        tuner.setMutesOutput(true)
+        tuner.setOpen(false)
+        XCTAssertNil(tuner.reading)
+        XCTAssertEqual(silence, [true, false, true, false])
+    }
+
+    /// Writes pictures of the interface to /tmp/pluck-shots when that folder exists, to review them.
+    @MainActor
+    func testInterfacePictures() throws {
+        let folder = URL(fileURLWithPath: "/tmp/pluck-shots", isDirectory: true)
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: folder.path))
+
+        func picture<Content: View>(_ name: String, size: NSSize, _ view: Content) throws {
+            let hosting = NSHostingView(rootView: view.preferredColorScheme(.dark))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = hosting
+            window.setContentSize(size)
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            let data = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.6]))
+            try data.write(to: folder.appendingPathComponent("\(name).jpg"))
+            window.close()
+        }
+
+        let capture = TunerCapture()
+        capture.setSampleRate(48000)
+        for (name, frequency) in [("tuner-flat", 81.6), ("tuner-in-tune", 196.0)] {
+            let tuner = TunerModel(userDefaults: makeIsolatedDefaults(), capture: capture)
+            tuner.setOpen(true)
+            let samples = pluckedString(frequency, sampleRate: 48000)
+            capture.write(samples, count: samples.count)
+            tuner.update()
+            try picture(name, size: NSSize(width: 1000, height: 640), TunerView(tuner: tuner, isRunning: true, canStart: true, onStart: {}))
+            tuner.setOpen(false)
+        }
+
+        let manager = AudioEngineManager(
+            hardware: MockAudioHardware(devices: []), backend: MockAudioBackend(),
+            userDefaults: makeIsolatedDefaults(), stateDirectoryURL: makeStateDirectory()
+        )
+        try picture("sidebar", size: NSSize(width: 272, height: 760), SignalChainSidebar(manager: manager))
+        try picture("appearance", size: NSSize(width: 320, height: 440), AppearancePanelView())
+    }
 }

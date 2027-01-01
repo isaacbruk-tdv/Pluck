@@ -1530,6 +1530,7 @@ public final class AudioEngineManager: ObservableObject {
     public let midiManager: MIDIManager
     public let auxSendModel: AuxSendModel
     let auxEditorHost: AuxEditorHost
+    let tunerModel: TunerModel
 
     @Published public private(set) var engineState: EngineState = .idle
     @Published public private(set) var activeUnit: AVAudioUnit? = nil
@@ -1750,6 +1751,7 @@ public final class AudioEngineManager: ObservableObject {
         self.midiManager = MIDIManager(hardware: midiHardware, userDefaults: userDefaults)
         self.auxSendModel = AuxSendModel(userDefaults: userDefaults, stateDirectoryURL: stateDirectoryURL)
         self.auxEditorHost = AuxEditorHost(userDefaults: userDefaults)
+        self.tunerModel = TunerModel(userDefaults: userDefaults)
         self.userDefaults = userDefaults
         self.fileManager = fileManager
         self.stateDirectoryURL = stateDirectoryURL
@@ -1819,8 +1821,11 @@ public final class AudioEngineManager: ObservableObject {
         self.inputGainModel.onEffectiveGainChanged = { [weak self] gainDB, isMuted in
             self?.worker.setInputGain(gainDB: gainDB, isMuted: isMuted)
         }
-        self.outputGainModel.onGainChanged = { [weak self] gainDB in
-            self?.worker.setOutputGainDB(gainDB)
+        self.outputGainModel.onGainChanged = { [weak self] _ in
+            self?.applyOutputGain()
+        }
+        self.tunerModel.onSilenceChanged = { [weak self] _ in
+            self?.applyOutputGain()
         }
         let savedRouting = OutputRouting(
             firstChannel: max(0, userDefaults.integer(forKey: Keys.outputFirstChannel)),
@@ -2741,6 +2746,11 @@ public final class AudioEngineManager: ObservableObject {
             inputChannel: selectedInputChannel,
             bufferSize: selectedBufferSize
         )
+    }
+
+    /// The user's output gain, or silence while the tuner mutes the output.
+    private func applyOutputGain() {
+        worker.setOutputGainDB(tunerModel.silencesOutput ? OutputGain.mutedDB : outputGainModel.gainDB)
     }
 
     private func scheduleReconfigurationIfNeeded() {

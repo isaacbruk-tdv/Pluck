@@ -208,6 +208,10 @@ struct EngineMenuItems: View {
 
         Divider()
 
+        TunerMenuItem(tuner: manager.tunerModel)
+
+        Divider()
+
         Button("MIDI…") {
             midiPanelController?.toggle()
         }

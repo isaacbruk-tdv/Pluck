@@ -10,6 +10,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
     case auxMute
     case auxSendLevel
     case auxView
+    case tuner
 
     /// Follows the CC value (an expression pedal) instead of being triggered by it.
     public var isContinuous: Bool { self == .auxSendLevel }
@@ -27,6 +28,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxMute: return 6
         case .auxSendLevel: return 7
         case .auxView: return 8
+        case .tuner: return 9
         }
     }
 
@@ -40,6 +42,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case 6: self = .auxMute
         case 7: self = .auxSendLevel
         case 8: self = .auxView
+        case 9: self = .tuner
         default: return nil
         }
     }
@@ -54,6 +57,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxMute: return "Aux Mute"
         case .auxSendLevel: return "Aux Send Level"
         case .auxView: return "Show / Hide Aux"
+        case .tuner: return "Tuner"
         }
     }
 
@@ -67,6 +71,7 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
         case .auxMute: return "Aux Mute"
         case .auxSendLevel: return "Aux Send"
         case .auxView: return "Aux View"
+        case .tuner: return "Tuner"
         }
     }
 
@@ -88,6 +93,8 @@ public enum PluckMIDIAction: String, CaseIterable, Identifiable, Codable, Sendab
             return "Follows an expression pedal (CC): heel is silent, toe is 0 dB."
         case .auxView:
             return "Shows or hides the aux plugin under Helix (sound is not affected)."
+        case .tuner:
+            return "Opens or closes the tuner, and mutes the output meanwhile if Mute while tuning is on."
         }
     }
 }

@@ -43,3 +43,13 @@ jobs:
         with:
           name: Pluck-Aux-${{ matrix.os }}
           path: Pluck-Aux.zip
+      # After the upload, so the app is available even while the tests run.
+      - name: Test
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/pluck-shots
+          make test > test.log 2>&1 || true
+          grep -E "error:|failed \(|Executed [0-9]+ test|ThreadSanitizer|TEST (SUCC|FAIL)" test.log | sort -u | head -80
+          for f in /tmp/pluck-shots/*.jpg; do
+            echo "SHOT-BEGIN $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "SHOT-END"
+          done

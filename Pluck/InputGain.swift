@@ -414,6 +414,7 @@ public final class InputGainModel: ObservableObject {
 private final class InputGainDSPState: @unchecked Sendable {
     private let targetGainBits: UnsafeMutablePointer<PluckAtomicUInt32>
     private var ringBufferRef: Unmanaged<AudioRingBuffer>?
+    private let tunerCapture = Unmanaged.passUnretained(TunerCapture.shared)
 
     // Render-thread-only state (initialized in `allocateRenderResources` while render is stopped).
     var currentGain: Float = 1.0
@@ -447,6 +448,7 @@ private final class InputGainDSPState: @unchecked Sendable {
     func prepareForRender(sampleRate: Double, maxFrames: Int) {
         deallocateScratch()
         smoothCoeff = GainMath.smoothingCoefficient(sampleRate: sampleRate)
+        TunerCapture.shared.setSampleRate(sampleRate)
         currentGain = loadTargetGain()
 
         let safeFrames = max(1, maxFrames)
@@ -497,6 +499,7 @@ private final class InputGainDSPState: @unchecked Sendable {
         // Measure pre-gain raw peak for hardware ADC clip warnings and silent auto-calibration.
         var rawPeak: Float = 0.0
         vDSP_maxmgv(ptr, 1, &rawPeak, vDSP_Length(count))
+        tunerCapture.takeUnretainedValue().write(ptr, count: count)
 
         let target = loadTargetGain()
         var current = currentGain

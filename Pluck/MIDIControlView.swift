@@ -378,6 +378,8 @@ private struct MIDIPluckControlTab: View {
             return auxModel.status == .ready ? .green : Color.secondary.opacity(0.35)
         case .auxView:
             return auxEditorHost.isExpanded ? .accentColor : Color.secondary.opacity(0.35)
+        case .tuner:
+            return manager.tunerModel.isOpen ? .accentColor : Color.secondary.opacity(0.35)
         }
     }
 

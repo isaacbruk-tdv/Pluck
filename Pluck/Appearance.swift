@@ -276,7 +276,7 @@ final class AppearancePanelController {
     }
 }
 
-private struct AppearancePanelView: View {
+struct AppearancePanelView: View {
     @ObservedObject var appearance = AppearanceModel.shared
 
     private func binding(for slot: ThemeSlot) -> Binding<Color> {
