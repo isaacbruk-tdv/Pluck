@@ -4,6 +4,7 @@ import SwiftUI
 /// Tabs displayed inside Pluck's floating MIDI utility panel.
 public enum MIDIPanelTab: String, CaseIterable, Identifiable, Sendable {
     case control
+    case buttons
     case monitor
 
     public var id: String { rawValue }
@@ -105,7 +106,7 @@ public final class MIDIPanelController: NSObject, ObservableObject, NSWindowDele
         newPanel.appearance = NSAppearance(named: .darkAqua)
         newPanel.delegate = self
         newPanel.onEscapeKey = { [weak manager] in
-            guard let midi = manager?.midiManager, midi.learningAction != nil else { return false }
+            guard let midi = manager?.midiManager, midi.learningAction != nil || midi.isLearningLatch else { return false }
             midi.cancelLearn()
             return true
         }
@@ -181,6 +182,9 @@ private struct MIDIPanelHostView: View {
             onLayoutHeightMayChange()
         }
         .onChange(of: midiManager.learningAction) { _ in
+            onLayoutHeightMayChange()
+        }
+        .onChange(of: midiManager.latches) { _ in
             onLayoutHeightMayChange()
         }
         .onChange(of: activityModel.recentEvents.count) { newCount in

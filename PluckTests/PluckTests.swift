@@ -4257,6 +4257,72 @@ final class PluckTests: XCTestCase {
         XCTAssertEqual(ThemeSlot.accent.adjusted(white), white)
     }
 
+    // MARK: - On/off buttons
+
+    private final class SentMIDI: @unchecked Sendable {
+        var messages: [[UInt8]] = []
+    }
+
+    func testLatchedButtonAlternatesForEveryKindOfFixedButton() {
+        func sent(_ latch: MIDILatch, _ messages: [MIDIMessage]) -> [[UInt8]] {
+            let sink = MIDISink()
+            let log = SentMIDI()
+            sink.setEngineActive(scheduleBlock: { _, _, length, bytes in
+                log.messages.append(Array(UnsafeBufferPointer(start: bytes, count: length)))
+            })
+            sink.setLatches([latch])
+            for message in messages {
+                _ = sink.process(message, origin: .hardware)
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            return log.messages
+        }
+        func cc(_ value: UInt8) -> MIDIMessage { .controlChange(channel: 1, controller: 20, value: value) }
+        let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)
+        let alternating: [[UInt8]] = [[0xB0, 20, 127], [0xB0, 20, 0], [0xB0, 20, 127]]
+
+        XCTAssertEqual(sent(MIDILatch(source: source), [cc(127), cc(127), cc(127)]), alternating)
+        XCTAssertEqual(sent(MIDILatch(source: source), [cc(127), cc(0), cc(127), cc(0), cc(127), cc(0)]), alternating)
+        XCTAssertEqual(sent(MIDILatch(source: source, pressesWithZero: true), [cc(0), cc(0), cc(0)]), alternating)
+
+        let note = MIDIControlBinding(channel: 1, kind: .note, number: 60)
+        let on = MIDIMessage(status: 0x90, data1: 60, data2: 100, byteCount: 3)
+        let off = MIDIMessage(status: 0x80, data1: 60, data2: 0, byteCount: 3)
+        XCTAssertEqual(sent(MIDILatch(source: note, outputCC: 20), [on, off, on, off, on]), alternating)
+        // Other messages pass untouched.
+        XCTAssertEqual(
+            sent(MIDILatch(source: source), [.controlChange(channel: 1, controller: 11, value: 64)]), [[0xB0, 11, 64]]
+        )
+    }
+
+    func testLatchIgnoresBounceAndPressesWhileStopped() {
+        let sink = MIDISink()
+        let log = SentMIDI()
+        sink.setLatches([MIDILatch(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20))])
+        let press = MIDIMessage.controlChange(channel: 1, controller: 20, value: 127)
+        XCTAssertEqual(sink.process(press, origin: .hardware).delivery, .engineStopped)
+        Thread.sleep(forTimeInterval: 0.05)
+        sink.setEngineActive(scheduleBlock: { _, _, length, bytes in
+            log.messages.append(Array(UnsafeBufferPointer(start: bytes, count: length)))
+        })
+        _ = sink.process(press, origin: .hardware)
+        _ = sink.process(press, origin: .hardware)
+        XCTAssertEqual(log.messages, [[0xB0, 20, 127]])
+    }
+
+    @MainActor
+    func testLatchTakesItsButtonFromPluckActionsAndIsSaved() {
+        let defaults = makeIsolatedDefaults()
+        let midi = MIDIManager(hardware: MockMIDIHardware(), userDefaults: defaults)
+        let source = MIDIControlBinding(channel: 1, kind: .controlChange, number: 102)
+        XCTAssertNotNil(midi.controlMappings[.mute])
+        midi.addLatch(MIDILatch(source: source))
+        XCTAssertNil(midi.controlMappings[.mute])
+        XCTAssertEqual(MIDIManager(hardware: MockMIDIHardware(), userDefaults: defaults).latches, midi.latches)
+        midi.setBinding(source, for: .tuner)
+        XCTAssertTrue(midi.latches.isEmpty)
+    }
+
     // MARK: - Tuner
 
     /// A plucked string: eight harmonics, slightly stretched, that die away at different rates.
@@ -4414,6 +4480,11 @@ final class PluckTests: XCTestCase {
             userDefaults: makeIsolatedDefaults(), stateDirectoryURL: makeStateDirectory()
         )
         try picture("sidebar", size: NSSize(width: 272, height: 760), SignalChainSidebar(manager: manager))
+        manager.midiManager.addLatch(MIDILatch(source: MIDIControlBinding(channel: 1, kind: .controlChange, number: 20)))
+        manager.midiManager.addLatch(MIDILatch(source: MIDIControlBinding(channel: 1, kind: .note, number: 60), outputCC: 21))
+        try picture("buttons", size: NSSize(width: 560, height: 300), MIDIPanelView(
+            manager: manager, midiManager: manager.midiManager, fullScreenController: nil, selectedTab: .constant(.buttons)
+        ).background(Color(NSColor.windowBackgroundColor)))
         try picture("appearance", size: NSSize(width: 320, height: 440), AppearancePanelView())
     }
 }

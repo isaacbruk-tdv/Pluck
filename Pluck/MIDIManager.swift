@@ -129,6 +129,8 @@ struct MIDISinkDecision: Equatable, Sendable {
     let matchedActionTag: UInt8
     let triggerIntent: MIDITriggerIntent
     let isLearnCapture: Bool
+    /// What a latched button sent instead of the message that came in.
+    var converted: MIDIMessage? = nil
 }
 
 /// Thread-safe bridge between real-time CoreMIDI callbacks, Pluck Control mappings,
@@ -149,6 +151,9 @@ final class MIDISink: @unchecked Sendable {
     private var learningAction: PluckMIDIAction? = nil
     private var learnGeneration: UInt64 = 0
     private var pendingLearnCapture: (generation: UInt64, action: PluckMIDIAction, binding: MIDIControlBinding)? = nil
+    private var latches = MIDILatchBank()
+    private var isLearningLatch = false
+    private var pendingLatch: MIDILatch?
 
     func setEngineActive(scheduleBlock: AUScheduleMIDIEventBlock?, auxScheduleBlock: AUScheduleMIDIEventBlock? = nil) {
         lock.withLock {
@@ -192,8 +197,31 @@ final class MIDISink: @unchecked Sendable {
         }
     }
 
+    func setLatches(_ newLatches: [MIDILatch]) {
+        lock.withLock { self.latches.set(newLatches) }
+    }
+
+    func beginLatchLearn() {
+        lock.withLock {
+            self.learningAction = nil
+            self.pendingLearnCapture = nil
+            self.pendingLatch = nil
+            self.isLearningLatch = true
+        }
+    }
+
+    func takePendingLatch() -> MIDILatch? {
+        lock.withLock {
+            let latch = pendingLatch
+            pendingLatch = nil
+            return latch
+        }
+    }
+
     func beginLearn(for action: PluckMIDIAction, generation: UInt64) {
         lock.withLock {
+            self.isLearningLatch = false
+            self.pendingLatch = nil
             self.learningAction = action
             self.learnGeneration = generation
             self.pendingLearnCapture = nil
@@ -204,11 +232,13 @@ final class MIDISink: @unchecked Sendable {
         lock.withLock {
             self.learningAction = nil
             self.pendingLearnCapture = nil
+            self.isLearningLatch = false
+            self.pendingLatch = nil
         }
     }
 
     func hasPendingLearnCapture() -> Bool {
-        lock.withLock { pendingLearnCapture != nil }
+        lock.withLock { pendingLearnCapture != nil || pendingLatch != nil }
     }
 
     func takePendingLearnCapture() -> (generation: UInt64, action: PluckMIDIAction, binding: MIDIControlBinding)? {
@@ -249,6 +279,14 @@ final class MIDISink: @unchecked Sendable {
             }
 
             if origin != .testSender {
+                if isLearningLatch, let binding = MIDIControlBinding.fromLearnCandidate(message) {
+                    pendingLatch = MIDILatch(
+                        source: binding,
+                        pressesWithZero: binding.kind == .controlChange && message.data2 == 0
+                    )
+                    isLearningLatch = false
+                    return MIDISinkDecision(delivery: .learned, matchedActionTag: 0, triggerIntent: .none, isLearnCapture: true)
+                }
                 // Active MIDI Learn captures the first valid press/trigger without forwarding to Helix.
                 if let targetAction = learningAction {
                     if let binding = MIDIControlBinding.fromLearnCandidate(message),
@@ -313,6 +351,18 @@ final class MIDISink: @unchecked Sendable {
                         isLearnCapture: false
                     )
                 }
+            }
+
+            if let index = latches.index(for: message) {
+                guard let output = latches.output(at: index, for: message, now: DispatchTime.now().uptimeNanoseconds) else {
+                    return MIDISinkDecision(delivery: .pluckConsumedRelease, matchedActionTag: 0, triggerIntent: .none, isLearnCapture: false)
+                }
+                let status = deliverLocked(output)
+                // A press that never reached Helix must not count, or the next one would be backwards.
+                if status == .forwarded { latches.flip(at: index) }
+                return MIDISinkDecision(
+                    delivery: status, matchedActionTag: 0, triggerIntent: .none, isLearnCapture: false, converted: output
+                )
             }
 
             let status = deliverLocked(message)
@@ -460,6 +510,9 @@ public final class MIDIManager: ObservableObject {
     @Published public private(set) var controlMappings: [PluckMIDIAction: MIDIControlBinding] = [:]
     /// Action currently waiting for a pedal press in MIDI Learn mode, if any.
     @Published public private(set) var learningAction: PluckMIDIAction? = nil
+    /// Buttons that Pluck turns into on/off for Helix.
+    @Published private(set) var latches: [MIDILatch] = []
+    @Published private(set) var isLearningLatch = false
     /// Transient notice shown when MIDI Learn reassigns a binding from another Pluck action.
     @Published public var learnReassignedNotice: String? = nil
 
@@ -494,6 +547,7 @@ public final class MIDIManager: ObservableObject {
         static let selectedSourceUniqueID = "pluck.midiSelectedSourceUniqueID"
         static let selectedSourceName = "pluck.midiSelectedSourceName"
         static let controlMappings = "pluck.midiControlMappings"
+        static let latches = "pluck.midiLatches"
     }
 
     private let hardware: MIDIHardwareProviding
@@ -524,8 +578,11 @@ public final class MIDIManager: ObservableObject {
         self.userDefaults = userDefaults
         self.selection = Self.loadPersistedSelection(from: userDefaults)
         self.controlMappings = Self.loadPersistedMappings(from: userDefaults)
+        self.latches = userDefaults.data(forKey: Keys.latches)
+            .flatMap { try? JSONDecoder().decode([MIDILatch].self, from: $0) } ?? []
         self.isInitialized = true
         sink.setControlMappings(controlMappings)
+        sink.setLatches(latches)
         applySinkRouting()
     }
 
@@ -563,7 +620,7 @@ public final class MIDIManager: ObservableObject {
                     origin: .hardware,
                     endpointRef: endpointRef,
                     sourceUniqueID: uniqueID,
-                    message: message,
+                    message: decision.converted ?? message,
                     delivery: decision.delivery,
                     matchedActionTag: decision.matchedActionTag,
                     triggerIntent: decision.triggerIntent,
@@ -579,7 +636,7 @@ public final class MIDIManager: ObservableObject {
                     origin: .virtualPort,
                     endpointRef: 0,
                     sourceUniqueID: 0,
-                    message: message,
+                    message: decision.converted ?? message,
                     delivery: decision.delivery,
                     matchedActionTag: decision.matchedActionTag,
                     triggerIntent: decision.triggerIntent,
@@ -654,6 +711,7 @@ public final class MIDIManager: ObservableObject {
     public func beginLearn(for action: PluckMIDIAction) {
         learnReassignedNotice = nil
         activeLearnGeneration &+= 1
+        isLearningLatch = false
         learningAction = action
         sink.beginLearn(for: action, generation: activeLearnGeneration)
     }
@@ -663,6 +721,49 @@ public final class MIDIManager: ObservableObject {
         activeLearnGeneration &+= 1
         sink.cancelLearn()
         learningAction = nil
+        isLearningLatch = false
+    }
+
+    // MARK: - Latched buttons
+
+    /// Waits for a button to turn into on/off.
+    func beginLatchLearn() {
+        cancelLearn()
+        learnReassignedNotice = nil
+        isLearningLatch = true
+        sink.beginLatchLearn()
+    }
+
+    /// A button does one thing, so it is taken from the latch or Pluck action that had it.
+    func addLatch(_ latch: MIDILatch) {
+        if let action = PluckMIDIAction.allCases.first(where: {
+            controlMappings[$0]?.sameMessageSource(as: latch.source) == true
+        }) {
+            setBinding(nil, for: action)
+            learnReassignedNotice = "Ese botón controlaba \(action.displayName) en Pluck. Ahora va a Helix."
+        }
+        setLatches(latches.filter { !$0.source.sameMessageSource(as: latch.source) } + [latch])
+    }
+
+    func removeLatch(_ id: UUID) {
+        setLatches(latches.filter { $0.id != id })
+    }
+
+    func setLatchOutput(_ controller: Int, for id: UUID) {
+        setLatches(latches.map { latch in
+            guard latch.id == id else { return latch }
+            var changed = latch
+            changed.outputCC = UInt8(min(max(controller, 0), 127))
+            return changed
+        })
+    }
+
+    private func setLatches(_ newLatches: [MIDILatch]) {
+        latches = newLatches
+        sink.setLatches(newLatches)
+        if let data = try? JSONEncoder().encode(newLatches) {
+            userDefaults.set(data, forKey: Keys.latches)
+        }
     }
 
     /// Sets or removes a binding for `action`. If another action already uses the same
@@ -677,6 +778,9 @@ public final class MIDIManager: ObservableObject {
                 }
             }
             controlMappings[action] = binding
+            if latches.contains(where: { $0.source.sameMessageSource(as: binding) }) {
+                setLatches(latches.filter { !$0.source.sameMessageSource(as: binding) })
+            }
             learnReassignedNotice = movedFrom.map { "Moved \(binding.displayLabel) from \($0.displayName)." }
         } else {
             controlMappings[action] = nil
@@ -777,7 +881,7 @@ public final class MIDIManager: ObservableObject {
             origin: .testSender,
             endpointRef: 0,
             sourceUniqueID: 0,
-            message: message,
+            message: decision.converted ?? message,
             delivery: decision.delivery,
             matchedActionTag: decision.matchedActionTag,
             triggerIntent: decision.triggerIntent,
@@ -845,6 +949,7 @@ public final class MIDIManager: ObservableObject {
         - MIDI Virtual Port ('\(Self.virtualPortName)'): \(virtualPortReady ? "Active" : "Unavailable")
         - MIDI Sources (\(availableSources.count)): \(sourceList)
         - MIDI Pluck Control: \(mappingSummary)
+        - MIDI On/Off Buttons: \(latches.isEmpty ? "None" : latches.map { "\($0.source.displayLabel) -> CC \($0.outputCC)" }.joined(separator: ", "))
         - MIDI Counts: received=\(counts.received), forwarded=\(counts.forwarded), pluckActions=\(counts.pluckActions), stopped=\(counts.droppedStopped), muted=\(counts.droppedMuted), noSink=\(counts.droppedNoSink)
         - Last MIDI Event: \(lastSummary)
         """
@@ -953,6 +1058,11 @@ public final class MIDIManager: ObservableObject {
            capture.generation == activeLearnGeneration,
            learningAction == capture.action {
             completeLearnCapture(capture.binding, for: capture.action)
+        }
+
+        if let latch = sink.takePendingLatch(), isLearningLatch {
+            isLearningLatch = false
+            addLatch(latch)
         }
 
         ringBuffer.drain(into: &drainScratch)

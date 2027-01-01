@@ -63,6 +63,9 @@ jobs:
             testAuxPedalRangeGoesFromSilentToUnity \
             testAuxSendLevelFollowsMappedPedalAndIsNotForwarded \
             testAuxMIDIChannelGoesToAuxInsteadOfHelix \
+            testLatchedButtonAlternatesForEveryKindOfFixedButton \
+            testLatchIgnoresBounceAndPressesWhileStopped \
+            testLatchTakesItsButtonFromPluckActionsAndIsSaved \
             testInterfacePictures; do
             ONLY="$ONLY -only-testing:PluckTests/PluckTests/$t"
           done

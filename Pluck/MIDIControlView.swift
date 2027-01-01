@@ -12,7 +12,7 @@ struct TitleBarMIDIPill: View {
     @State private var isHovering = false
 
     private var pillLabel: String {
-        if midiManager.learningAction != nil {
+        if midiManager.learningAction != nil || midiManager.isLearningLatch {
             return "MIDI · Learning…"
         }
         if midiManager.selection == .off {
@@ -252,13 +252,14 @@ struct MIDIPanelView: View {
             HStack(spacing: 8) {
                 Picker("", selection: $selectedTab) {
                     Text("Pluck Control").tag(MIDIPanelTab.control)
+                    Text("Botones").tag(MIDIPanelTab.buttons)
                     Text("Monitor").tag(MIDIPanelTab.monitor)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 210)
+                .frame(width: 290)
 
-                if midiManager.learningAction != nil {
+                if midiManager.learningAction != nil || midiManager.isLearningLatch {
                     Text("Listening… (Esc to cancel)")
                         .font(.caption.weight(.medium))
                         .foregroundColor(.accentColor)
@@ -294,6 +295,8 @@ struct MIDIPanelView: View {
                         tunerModel: manager.tunerModel,
                         fullScreenController: fullScreenController
                     )
+                case .buttons:
+                    MIDILatchTab(midiManager: midiManager)
                 case .monitor:
                     MIDIMonitorTab(
                         midiManager: midiManager,
@@ -476,6 +479,82 @@ private struct MIDIPluckControlTab: View {
         .frame(height: 38)
         .background(isLearning ? Color.accentColor.opacity(0.1) : Color.clear)
         .help(action.helpText)
+    }
+}
+
+/// Buttons that Pluck turns into on/off before they reach Helix.
+private struct MIDILatchTab: View {
+    @ObservedObject var midiManager: MIDIManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Para botones que siempre mandan lo mismo o que solo prenden mientras los pisas. Cada pisada le manda a Helix 127 y 0, alternados.")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let notice = midiManager.learnReassignedNotice {
+                Text(notice)
+                    .font(.system(size: 12))
+                    .foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !midiManager.latches.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(midiManager.latches.enumerated()), id: \.element.id) { index, latch in
+                        row(latch)
+                        if index < midiManager.latches.count - 1 { Divider() }
+                    }
+                }
+                .background(Color(NSColor.controlBackgroundColor).opacity(0.55))
+                .cornerRadius(8)
+            }
+
+            Button(midiManager.isLearningLatch ? "Pisa el botón… (clic para cancelar)" : "Agregar botón") {
+                if midiManager.isLearningLatch {
+                    midiManager.cancelLearn()
+                } else {
+                    midiManager.beginLatchLearn()
+                }
+            }
+            .disabled(midiManager.selection == .off)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ latch: MIDILatch) -> some View {
+        HStack(spacing: 10) {
+            Text(latch.source.displayLabel)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            Image(systemName: "arrow.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(.secondary)
+            Stepper(
+                "CC \(latch.outputCC)  ·  prende y apaga",
+                value: Binding(
+                    get: { Int(latch.outputCC) },
+                    set: { midiManager.setLatchOutput($0, for: latch.id) }
+                ),
+                in: 0...127
+            )
+            .font(.system(size: 12))
+            Spacer()
+            Button {
+                midiManager.removeLatch(latch.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Quitar este botón")
+            .accessibilityLabel("Quitar \(latch.source.displayLabel)")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
     }
 }
 

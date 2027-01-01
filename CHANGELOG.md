@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **On/off for fixed-value MIDI buttons** (MIDI panel, **Botones**): each press of a learned button sends Helix 127 and 0 in turn, for controllers that can't alternate by themselves.
 - **Tuner** (`⌘T`, title-bar button, or a mapped MIDI pedal): reads the guitar before input gain, recognises which guitar or bass string is played and turns green at its note (standard, Drop D, half step down, bass or chromatic), and mutes the output while it is open.
 - **Appearance**: choose the accent, Helix, aux and background colors, and put your own logo at the bottom of the sidebar.
 - **Output routing**: choose the output pair, and Stereo, Mono, or the whole signal on output 1 or 2 only.
