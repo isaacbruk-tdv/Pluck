@@ -237,6 +237,7 @@ public final class OutputGainModel: ObservableObject {
 /// Lock-free DSP state shared between callers (`setTargetGain`) and the real-time audio thread.
 private final class RampedGainDSPState: @unchecked Sendable {
     private let targetGainBits: UnsafeMutablePointer<PluckAtomicUInt32>
+    private let channelModeTag: UnsafeMutablePointer<PluckAtomicUInt32>
     private var dspLoadMetricsRef: Unmanaged<DSPLoadMetrics>?
 
     // Render-thread-only state (initialized in `allocateRenderResources` while render is stopped).
@@ -251,12 +252,19 @@ private final class RampedGainDSPState: @unchecked Sendable {
     init(initialLinearGain: Float = 1.0) {
         targetGainBits = UnsafeMutablePointer<PluckAtomicUInt32>.allocate(capacity: 1)
         pluck_atomic_u32_init(targetGainBits, initialLinearGain.bitPattern)
+        channelModeTag = UnsafeMutablePointer<PluckAtomicUInt32>.allocate(capacity: 1)
+        pluck_atomic_u32_init(channelModeTag, OutputChannelMode.stereo.rawTag)
         currentGain = initialLinearGain
     }
 
     deinit {
         deallocateScratch()
         targetGainBits.deallocate()
+        channelModeTag.deallocate()
+    }
+
+    func setChannelMode(_ mode: OutputChannelMode) {
+        pluck_atomic_u32_store_relaxed(channelModeTag, mode.rawTag)
     }
 
     func setTargetGain(_ linearGain: Float) {
@@ -385,6 +393,18 @@ private final class RampedGainDSPState: @unchecked Sendable {
             currentGain = current
         }
 
+        let modeTag = pluck_atomic_u32_load_relaxed(channelModeTag)
+        if modeTag != 0, channelCount == 2,
+           let left = abl[0].mData?.assumingMemoryBound(to: Float.self),
+           let right = abl[1].mData?.assumingMemoryBound(to: Float.self) {
+            // Half of each side, so a centred guitar keeps its level and the sum can't clip.
+            for i in 0..<count {
+                let sum = (left[i] + right[i]) * 0.5
+                left[i] = modeTag == 3 ? 0.0 : sum
+                right[i] = modeTag == 2 ? 0.0 : sum
+            }
+        }
+
         if let metricsRef = dspLoadMetricsRef {
             let endTicks = mach_absolute_time()
             let elapsedTicks = endTicks >= startTicks ? (endTicks - startTicks) : 0
@@ -466,6 +486,10 @@ final class RampedGainAudioUnit: AUAudioUnit, @unchecked Sendable {
 
     func setGainDB(_ gainDB: Float) {
         dspState.setTargetGain(OutputGain.linearGain(for: gainDB))
+    }
+
+    func setChannelMode(_ mode: OutputChannelMode) {
+        dspState.setChannelMode(mode)
     }
 
     func setDSPLoadMetrics(_ metrics: DSPLoadMetrics?) {

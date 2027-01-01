@@ -38,6 +38,7 @@ pbxproj_content = """// !$*UTF8*$!
 		000000f4 /* AuxDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f5 /* AuxDock.swift */; };
 		000000f6 /* PluckTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f7 /* PluckTheme.swift */; };
 		000000f8 /* SignalChainSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000f9 /* SignalChainSidebar.swift */; };
+		000000fa /* OutputRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000fb /* OutputRouting.swift */; };
 		00000039 /* CPUMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0000003a /* CPUMeter.swift */; };
 		00000021 /* SupportedPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000022 /* SupportedPlugin.swift */; };
 		00000023 /* UpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000024 /* UpdateController.swift */; };
@@ -84,6 +85,7 @@ pbxproj_content = """// !$*UTF8*$!
 		000000f5 /* AuxDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuxDock.swift; sourceTree = "<group>"; };
 		000000f7 /* PluckTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluckTheme.swift; sourceTree = "<group>"; };
 		000000f9 /* SignalChainSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalChainSidebar.swift; sourceTree = "<group>"; };
+		000000fb /* OutputRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputRouting.swift; sourceTree = "<group>"; };
 		0000003a /* CPUMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUMeter.swift; sourceTree = "<group>"; };
 		0000001f /* PluckAtomics.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PluckAtomics.h; sourceTree = "<group>"; };
 		00000022 /* SupportedPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportedPlugin.swift; sourceTree = "<group>"; };
@@ -165,6 +167,7 @@ pbxproj_content = """// !$*UTF8*$!
 				000000f5 /* AuxDock.swift */,
 				000000f7 /* PluckTheme.swift */,
 				000000f9 /* SignalChainSidebar.swift */,
+				000000fb /* OutputRouting.swift */,
 				0000003a /* CPUMeter.swift */,
 				0000001f /* PluckAtomics.h */,
 				00000015 /* AUViewRepresentable.swift */,
@@ -296,6 +299,7 @@ pbxproj_content = """// !$*UTF8*$!
 				000000f4 /* AuxDock.swift in Sources */,
 				000000f6 /* PluckTheme.swift in Sources */,
 				000000f8 /* SignalChainSidebar.swift in Sources */,
+				000000fa /* OutputRouting.swift in Sources */,
 				00000039 /* CPUMeter.swift in Sources */,
 				00000014 /* AUViewRepresentable.swift in Sources */,
 			);

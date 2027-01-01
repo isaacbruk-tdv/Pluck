@@ -255,10 +255,13 @@ protocol AudioBackendControlling: AnyObject, Sendable {
     func midiScheduleBlock(for audioUnit: AVAudioUnit?) -> AUScheduleMIDIEventBlock?
     /// Sets the plugin for the aux send, used the next time the graph is built. `nil` removes it.
     func setAux(unit: AVAudioUnit?, control: AuxSendControl)
+    /// Sets the output pair, used the next time the graph is built, and the channel mode, used at once.
+    func setOutputRouting(_ routing: OutputRouting)
 }
 
 extension AudioBackendControlling {
     func setAux(unit: AVAudioUnit?, control: AuxSendControl) {}
+    func setOutputRouting(_ routing: OutputRouting) {}
 
     func midiScheduleBlock(for audioUnit: AVAudioUnit?) -> AUScheduleMIDIEventBlock? {
         audioUnit?.auAudioUnit.scheduleMIDIEventBlock
@@ -279,6 +282,7 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
     private var inputCapturer: AudioInputCapturer?
     private var auxUnit: AVAudioUnit?
     private var auxControl: AuxSendControl?
+    private var outputRouting = OutputRouting()
 
     deinit {
         stopAll()
@@ -750,6 +754,7 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         if let gain = RampedGainAudioUnit.makeNode(initialGainDB: outputGainDB, dspLoadMetrics: dspLoadMetrics) {
             self.gainNode = gain.node
             self.gainUnit = gain.unit
+            gain.unit.setChannelMode(outputRouting.mode)
             engine.attach(gain.node)
             engine.connect(postAuxNode, to: gain.node, fromBus: 0, toBus: 0, format: stereoFormat)
             engine.connect(gain.node, to: engine.mainMixerNode, fromBus: 0, toBus: 0, format: stereoFormat)
@@ -793,6 +798,11 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
               current == map else {
             throw NSError(domain: "LiveAudioBackend", code: -17, userInfo: [NSLocalizedDescriptionKey: "Input channel #\(map[0] + 1) was not kept in direct mode."])
         }
+    }
+
+    func setOutputRouting(_ routing: OutputRouting) {
+        outputRouting = routing
+        gainUnit?.setChannelMode(routing.mode)
     }
 
     func setAux(unit: AVAudioUnit?, control: AuxSendControl) {
@@ -887,7 +897,8 @@ final class LiveAudioBackend: AudioBackendControlling, @unchecked Sendable {
         guard totalOutputChannels > 0 else { return }
         var channelMap = CoreAudioHelper.createOutputChannelMap(
             totalChannels: totalOutputChannels,
-            subDeviceChannelCounts: subDeviceChannelCounts
+            subDeviceChannelCounts: subDeviceChannelCounts,
+            firstChannel: outputRouting.firstChannel
         )
         let mapSize = UInt32(MemoryLayout<Int32>.size * channelMap.count)
         _ = AudioUnitSetProperty(outputUnit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 0, &channelMap, mapSize)
@@ -1029,6 +1040,12 @@ private final class AudioQueueWorker: @unchecked Sendable {
             guard let self = self else { return }
             self.currentOutputGainDB = gainDB
             self.backend.setOutputGainDB(gainDB)
+        }
+    }
+
+    func setOutputRouting(_ routing: OutputRouting) {
+        audioQueue.async { [weak self] in
+            self?.backend.setOutputRouting(routing)
         }
     }
 
@@ -1570,6 +1587,19 @@ public final class AudioEngineManager: ObservableObject {
         }
     }
 
+    /// Output pair and channel mode. The mode changes while playing; the pair rebuilds the graph.
+    @Published public var outputRouting = OutputRouting() {
+        didSet {
+            guard outputRouting != oldValue else { return }
+            userDefaults.set(outputRouting.firstChannel, forKey: Keys.outputFirstChannel)
+            userDefaults.set(outputRouting.mode.rawValue, forKey: Keys.outputChannelMode)
+            worker.setOutputRouting(outputRouting)
+            if outputRouting.firstChannel != oldValue.firstChannel {
+                scheduleReconfigurationIfNeeded()
+            }
+        }
+    }
+
     @Published public var selectedInputChannel: Int = 0 {
         didSet {
             guard isInitialized, !isSuppressingDidSet else { return }
@@ -1604,6 +1634,8 @@ public final class AudioEngineManager: ObservableObject {
         static let selectedInputUID = "pluck.selectedInputUID"
         static let selectedOutputUID = "pluck.selectedOutputUID"
         static let selectedInputChannel = "pluck.selectedInputChannel"
+        static let outputFirstChannel = "pluck.outputFirstChannel"
+        static let outputChannelMode = "pluck.outputChannelMode"
         static let selectedBufferSize = "pluck.selectedBufferSize"
         static let isBypassed = "pluck.isBypassed"
         static let selectedPlugin = "pluck.selectedPlugin"
@@ -1767,6 +1799,12 @@ public final class AudioEngineManager: ObservableObject {
         self.outputGainModel.onGainChanged = { [weak self] gainDB in
             self?.worker.setOutputGainDB(gainDB)
         }
+        let savedRouting = OutputRouting(
+            firstChannel: max(0, userDefaults.integer(forKey: Keys.outputFirstChannel)),
+            mode: userDefaults.string(forKey: Keys.outputChannelMode).flatMap(OutputChannelMode.init(rawValue:)) ?? .stereo
+        )
+        self.outputRouting = savedRouting
+        self.worker.setOutputRouting(savedRouting)
         self.auxSendModel.onUnitChanged = { [weak self] unit in
             guard let self = self else { return }
             // The editor goes first, so its view never outlives the plugin.
@@ -2163,6 +2201,7 @@ public final class AudioEngineManager: ObservableObject {
         - Installed Plugins: \(installedNames)
         - Input Device: \(selectedInputDevice?.name ?? "None") [\(selectedInputDevice?.uid ?? "-")] (Ch \(selectedInputChannel + 1), \(Int(selectedInputDevice?.sampleRate ?? 0)) Hz)
         - Output Device: \(selectedOutputDevice?.name ?? "None") [\(selectedOutputDevice?.uid ?? "-")] (\(Int(selectedOutputDevice?.sampleRate ?? 0)) Hz, multiOut=\(selectedOutputDevice?.isMultiOutput ?? false))
+        - Output Routing: Ch \(outputRouting.firstChannel + 1)-\(outputRouting.firstChannel + 2), \(outputRouting.mode.rawValue)
         - Buffer Size: \(selectedBufferSize) samples
         - Audio Path: \(activeTransportMode?.diagnosticsText ?? "Inactive")
         - Est. Round-Trip Latency: \(latencyText) (Plugin: \(pluginLatencyText))\(activeSampleRate.map { String(format: "\n        - Active Sample Rate: %d Hz", Int($0.rounded())) } ?? "")

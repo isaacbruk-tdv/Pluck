@@ -112,14 +112,14 @@ public final class CoreAudioHelper {
         return retained.takeRetainedValue() as String
     }
 
-    /// The driver's name for each input channel (empty strings where it gives none), or an empty
+    /// The driver's name for each input or output channel (empty strings where it gives none), or an empty
     /// array when it names no channel at all.
-    public static func getInputChannelNames(deviceID: AudioDeviceID, count: Int) -> [String] {
+    public static func getChannelNames(deviceID: AudioDeviceID, count: Int, isInput: Bool) -> [String] {
         guard count > 0 else { return [] }
         let names: [String] = (1...count).map { channel in
             var address = AudioObjectPropertyAddress(
                 mSelector: kAudioObjectPropertyElementName,
-                mScope: kAudioObjectPropertyScopeInput,
+                mScope: isInput ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput,
                 mElement: AudioObjectPropertyElement(channel)
             )
             guard AudioObjectHasProperty(deviceID, &address) else { return "" }
@@ -442,7 +442,8 @@ public final class CoreAudioHelper {
     /// stereo pair (or mono channel) of each subdevice, muting auxiliary channels with -1.
     public static func createOutputChannelMap(
         totalChannels: Int,
-        subDeviceChannelCounts: [Int]? = nil
+        subDeviceChannelCounts: [Int]? = nil,
+        firstChannel: Int = 0
     ) -> [Int32] {
         guard totalChannels > 0 else { return [] }
         var channelMap = [Int32](repeating: -1, count: totalChannels)
@@ -460,9 +461,11 @@ public final class CoreAudioHelper {
             return channelMap
         }
 
-        channelMap[0] = 0
+        // A pair saved for another device may not exist on this one; use the first pair then.
+        let start = firstChannel > 0 && firstChannel + 1 < totalChannels ? firstChannel : 0
+        channelMap[start] = 0
         if totalChannels >= 2 {
-            channelMap[1] = 1
+            channelMap[start + 1] = 1
         }
         return channelMap
     }

@@ -96,6 +96,12 @@ struct SignalChainSidebar: View {
                         ))
                 }
             }
+            if case .buffered(let reason?)? = manager.activeTransportMode {
+                Text("Slower path: \(reason)")
+                    .font(.system(size: 11))
+                    .foregroundColor(PluckTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } else {
             Text(manager.statusMessage)
                 .font(.system(size: 12))
@@ -361,7 +367,7 @@ private struct InputStage: View {
             .task(id: manager.selectedInputDevice) {
                 let device = manager.selectedInputDevice
                 channelNames = device.map {
-                    CoreAudioHelper.getInputChannelNames(deviceID: $0.deviceID, count: $0.inputChannels)
+                    CoreAudioHelper.getChannelNames(deviceID: $0.deviceID, count: $0.inputChannels, isInput: true)
                 } ?? []
             }
             if !channelNames.isEmpty {
@@ -508,6 +514,25 @@ private struct AuxBranchShape: Shape {
 private struct OutputStage: View {
     @ObservedObject var manager: AudioEngineManager
     @ObservedObject var gainModel: OutputGainModel
+    @State private var channelNames: [String] = []
+
+    private var pairStarts: [Int] {
+        OutputRouting.pairStarts(channelCount: manager.selectedOutputDevice?.outputChannels ?? 0)
+    }
+
+    /// "5-6 · UR22C Mix L", or just "5-6" when the driver names nothing.
+    private func pairLabel(_ start: Int) -> String {
+        let numbers = "\(start + 1)-\(start + 2)"
+        guard channelNames.indices.contains(start), !channelNames[start].isEmpty else { return numbers }
+        return "\(numbers) · \(channelNames[start])"
+    }
+
+    private var pairSelection: Binding<Int> {
+        Binding(
+            get: { pairStarts.contains(manager.outputRouting.firstChannel) ? manager.outputRouting.firstChannel : 0 },
+            set: { manager.outputRouting.firstChannel = $0 }
+        )
+    }
 
     var body: some View {
         ChainStage(
@@ -536,6 +561,37 @@ private struct OutputStage: View {
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Output Device")
+            .task(id: manager.selectedOutputDevice) {
+                let device = manager.selectedOutputDevice
+                channelNames = device.map {
+                    CoreAudioHelper.getChannelNames(deviceID: $0.deviceID, count: $0.outputChannels, isInput: false)
+                } ?? []
+            }
+            if manager.selectedOutputDevice?.isMultiOutput != true {
+                if pairStarts.count > 1 {
+                    Picker("", selection: pairSelection) {
+                        ForEach(pairStarts, id: \.self) { start in
+                            Text(pairLabel(start)).tag(start)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    .help("Output pair")
+                    .accessibilityLabel("Output Pair")
+                }
+                if !pairStarts.isEmpty {
+                    Picker("", selection: $manager.outputRouting.mode) {
+                        ForEach(OutputChannelMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .help(manager.outputRouting.mode.helpText)
+                    .accessibilityLabel("Output Channels")
+                }
+            }
             ChainMeter(model: manager.meterModel, isInput: false)
         }
     }

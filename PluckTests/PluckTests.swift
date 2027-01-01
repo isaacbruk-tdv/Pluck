@@ -4531,4 +4531,10 @@ final class PluckTests: XCTestCase {
         XCTAssertTrue(CoreAudioHelper.isPlaybackReturnChannel(named: "Loopback 1"))
         XCTAssertFalse(CoreAudioHelper.isPlaybackReturnChannel(named: "UR22C Input 2"))
     }
+
+    func testOutputPairSelectionInChannelMap() {
+        XCTAssertEqual(OutputRouting.pairStarts(channelCount: 6), [0, 2, 4])
+        XCTAssertEqual(CoreAudioHelper.createOutputChannelMap(totalChannels: 6, firstChannel: 4), [-1, -1, -1, -1, 0, 1])
+        XCTAssertEqual(CoreAudioHelper.createOutputChannelMap(totalChannels: 2, firstChannel: 4), [0, 1])
+    }
 }
