@@ -32,6 +32,13 @@ jobs:
           mkdir dist
           ditto build/Release/Pluck.app "dist/Pluck Aux.app"
           ditto -c -k --sequesterRsrc --keepParent "dist/Pluck Aux.app" Pluck-Aux.zip
+      - name: Check that the packaged app is complete
+        run: |
+          APP="dist/Pluck Aux.app"
+          EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          test -x "$APP/Contents/MacOS/$EXE"
+          lipo -info "$APP/Contents/MacOS/$EXE"
+          codesign --verify --deep --strict "$APP"
       - uses: actions/upload-artifact@v4
         with:
           name: Pluck-Aux-${{ matrix.os }}
